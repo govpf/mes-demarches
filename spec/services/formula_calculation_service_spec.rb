@@ -356,7 +356,7 @@ describe FormulaCalculationService do
     end
 
     # pf: régression — un champ texte référencé nu doit retourner son contenu,
-    # et non être silencieusement converti en 0 via extract_number_from_text.
+    # et non être silencieusement converti en 0 par la conversion numérique de FormulaLanguage (VALEUR).
     context 'with text field references (non-regression for silent ->0 coercion)' do
       let(:procedure) {
         create(:procedure, :published, types_de_champ_public: [

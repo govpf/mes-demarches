@@ -8,7 +8,7 @@ module FormulaLanguage
   # identifiants d'API stables stockés en DB, indépendants de la locale d'affichage.
   def self.calculator
     # pf: Les fonctions FR (SI, ARRONDI, SOMME, AGE, ...) sont enregistrées
-    # systématiquement, indépendamment de @locale. Les noms de fonctions sont
+    # systématiquement, indépendamment de la locale I18n. Les noms de fonctions sont
     # des identifiants stables stockés en DB ; l'admin a écrit "SI(...)" et
     # ce nom doit être résolu au calcul peu importe la langue d'affichage de
     # l'utilisateur qui consulte le dossier. Sans ça, un instructeur en UI
@@ -233,7 +233,7 @@ module FormulaLanguage
 
     # pf: CONTIENT(liste, valeur) — test d'appartenance. Pensé pour les champs
     # à choix multiple (type de colonne :enums, passés à Dentaku comme Array
-    # natif, cf. format_value_for_dentaku), fonctionne aussi sur un binding
+    # natif, cf. FormulaValues.typed), fonctionne aussi sur un binding
     # agrégat {bloc/sous-champ} et sur un champ à valeur simple.
     # Comparaison EXACTE élément par élément, insensible à la casse et aux
     # espaces de bord : à préférer à CHERCHE, qui fait une recherche de
@@ -261,7 +261,7 @@ module FormulaLanguage
   end
 
   # pf: Fonctions de date en français. Les champs date sont passés à Dentaku
-  # comme objets Date/DateTime natifs (cf. format_value_for_dentaku), ce qui
+  # comme objets Date/DateTime natifs (cf. FormulaValues.typed), ce qui
   # permet d'utiliser aussi directement les opérateurs natifs +/-/</> et la
   # fonction DURATION(n, years|months|days) exposée par Dentaku.
   def self.add_french_date_functions(calculator)

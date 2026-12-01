@@ -74,7 +74,7 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
   # pf: la colonne d'un champ formule doit porter le type réel de sa sortie
   # (number, boolean, string), pas le :text par défaut de TypeDeChamp.column_type.
   # Ça permet à FormulaCalculationService de dispatcher correctement dans
-  # format_value_for_dentaku quand une formule est référencée par une autre.
+  # FormulaValues.typed quand une formule est référencée par une autre.
   def columns(procedure:, displayable: true, prefix: nil)
     return [] unless fillable?
 
