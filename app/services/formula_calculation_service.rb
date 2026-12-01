@@ -3,7 +3,6 @@
 
 class FormulaCalculationService
   class InvalidFieldReferenceError < StandardError; end
-  class CalculationError < StandardError; end
 
   # pf: value_overrides permet de passer des valeurs fraîchement calculées
   # pour la transitivité (A → B → C) sans dépendre du cache AR du dossier.
@@ -11,7 +10,7 @@ class FormulaCalculationService
   def initialize(dossier, locale: I18n.locale, value_overrides: {})
     @dossier = dossier
     @locale = locale
-    @calculator = create_calculator
+    @calculator = FormulaLanguage.calculator
     @procedure = dossier.procedure
     @revision = dossier.revision
     @value_overrides = value_overrides
@@ -62,424 +61,20 @@ class FormulaCalculationService
   rescue InvalidFieldReferenceError => e
     "Erreur : champ '#{e.message}' introuvable"
   rescue Dentaku::ParseError, Dentaku::TokenizerError => e
-    "Erreur de syntaxe : #{self.class.translate_error(e)}"
+    "Erreur de syntaxe : #{FormulaLanguage.translate_error(e)}"
   rescue Dentaku::UnboundVariableError => e
-    self.class.translate_error(e)
+    FormulaLanguage.translate_error(e)
   rescue StandardError => e
     "Erreur de calcul : #{e.message}"
   end
 
-  # pf: Crée un calculator Dentaku avec les fonctions FR, utilisable
-  # pour la validation syntaxique sans instancier le service complet.
-  # Le paramètre locale: est conservé pour rétro-compatibilité d'API mais
-  # n'a plus d'effet sur l'enregistrement des fonctions — les noms (SI,
-  # ARRONDI, SOMME…) sont des identifiants d'API stables stockés en DB,
-  # indépendants de la locale d'affichage de l'utilisateur.
-  def self.new_calculator(locale: I18n.locale)
-    _ = locale
-    calculator = Dentaku::Calculator.new
-    new_instance = allocate
-    new_instance.send(:add_french_functions, calculator)
-    calculator
-  end
-
-  # pf: Traduit une exception Dentaku en message utilisateur français.
-  # Dentaku ne supporte pas l'i18n (messages hardcodés en anglais), on
-  # utilise l'attribut `reason` et `meta` des exceptions pour construire
-  # un message traduisible via I18n.
-  def self.translate_error(exception)
-    case exception
-    when Dentaku::ParseError
-      I18n.t("formula_errors.parse.#{exception.reason}",
-             **sanitize_meta(exception.meta),
-             default: exception.message)
-    when Dentaku::TokenizerError
-      I18n.t("formula_errors.tokenizer.#{exception.reason}",
-             **sanitize_meta(exception.meta),
-             default: exception.message)
-    when Dentaku::UnboundVariableError
-      I18n.t('formula_errors.unbound_variable',
-             variable: exception.unbound_variables.join(', '),
-             default: exception.message)
-    else
-      I18n.t('formula_errors.generic', message: exception.message)
-    end
-  end
-
-  # pf: Rend les métadonnées de l'exception Dentaku lisibles par un humain.
-  # En particulier, `meta[:operator]` contient la classe AST interne
-  # (ex: Dentaku::AST::Addition, ou une classe anonyme pour les fonctions
-  # personnalisées). L'interpolation directe donne "#<Class:0x...>" ou
-  # "Dentaku::AST::Multiplication" — pas parlant pour l'utilisateur.
-  def self.sanitize_meta(meta)
-    meta.transform_values do |value|
-      if value.is_a?(Class) && value < Dentaku::AST::Node
-        format_operator(value)
-      else
-        value
-      end
-    end
-  end
-
-  # pf: Formate une classe d'opérateur Dentaku en chaîne lisible.
-  # Fonctions custom (SI, SOMME, CONCATENER...) → leur nom en majuscules.
-  # Opérateurs arithmétiques → symbole correspondant (+, -, *, /, ...).
-  # Fallback → nom de la classe sans le préfixe Dentaku::AST::.
-  OPERATOR_SYMBOLS = {
-    'Addition' => '+',
-    'Subtraction' => '-',
-    'Multiplication' => '*',
-    'Division' => '/',
-    'Modulo' => '%',
-    'Exponentiation' => '^',
-    'Negation' => '-',
-    'LessThan' => '<',
-    'LessThanOrEqual' => '<=',
-    'GreaterThan' => '>',
-    'GreaterThanOrEqual' => '>=',
-    'Equal' => '==',
-    'NotEqual' => '!=',
-    'And' => 'ET',
-    'Or' => 'OU',
-    'Not' => 'NON',
-  }.freeze
-
-  # pf: Mapping inverse des classes natives Dentaku vers les noms FR aliasés
-  # (cf. config/initializers/dentaku_french_aliases.rb). Permet aux messages
-  # d'erreur de référencer le nom que l'admin a tapé (`SI`, `SOMME`, ...) au
-  # lieu de la classe interne (If, Sum, ...).
-  NATIVE_TO_FR_NAMES = {
-    'If' => 'SI',
-    'Sum' => 'SOMME',
-    'Avg' => 'MOYENNE',
-    'Round' => 'ARRONDI',
-    'Concat' => 'CONCATENER',
-    'StringFunctions::Concat' => 'CONCATENER',
-    'Left' => 'GAUCHE',
-    'StringFunctions::Left' => 'GAUCHE',
-    'Right' => 'DROITE',
-    'StringFunctions::Right' => 'DROITE',
-    'Mid' => 'STXT',
-    'StringFunctions::Mid' => 'STXT',
-    'Len' => 'NBCAR',
-    'StringFunctions::Len' => 'NBCAR',
-  }.freeze
-
-  def self.format_operator(klass)
-    # Fonction custom (CHERCHE, SUBSTITUE, MAJUSCULE, AGE, ...) : klass.name
-    # est un Symbol — ex: :SI → "SI"
-    return klass.name.to_s.upcase if klass.name.is_a?(Symbol)
-
-    name = klass.name.to_s
-    # Opérateur built-in (Dentaku::AST::Addition → "+") ou fonction native
-    # aliasée (Dentaku::AST::If → "SI")
-    short = name.sub('Dentaku::AST::', '')
-    NATIVE_TO_FR_NAMES[short] || OPERATOR_SYMBOLS[short] || short
-  end
-
-  # pf: Détecte l'usage du signe '=' seul (confusion fréquente avec '==').
-  # Retourne un message d'aide ciblé, ou nil si pas ce cas.
-  def self.detect_equals_operator_hint(expression)
-    return nil if expression.blank?
-    # Neutralise d'abord les chaînes littérales (mêmes règles que le tokenizer
-    # Dentaku : pas d'échappement) et les références {…}, dont le contenu peut
-    # légitimement contenir un '=' (URL avec query string, libellé de champ).
-    # Balayage unique de gauche à droite : une apostrophe dans un libellé
-    # ({Nom de l'usager}) n'ouvre pas de chaîne.
-    code = expression.gsub(/"[^"]*"|'[^']*'|\{[^}]*\}/, '_')
-    # Match '=' qui n'est pas précédé ni suivi de '=', '<', '>', '!'
-    if code.match?(/(?<![=<>!])=(?!=)/)
-      I18n.t('formula_errors.equals_operator_hint')
-    end
-  end
-
   private
-
-  def create_calculator
-    # pf: Les fonctions FR (SI, ARRONDI, SOMME, AGE, ...) sont enregistrées
-    # systématiquement, indépendamment de @locale. Les noms de fonctions sont
-    # des identifiants stables stockés en DB ; l'admin a écrit "SI(...)" et
-    # ce nom doit être résolu au calcul peu importe la langue d'affichage de
-    # l'utilisateur qui consulte le dossier. Sans ça, un instructeur en UI
-    # anglaise voyait toutes les formules retourner nil silencieusement.
-    calculator = Dentaku::Calculator.new
-    add_french_functions(calculator)
-    calculator
-  end
-
-  def add_french_functions(calculator)
-    # pf: La majorité des fonctions FR sont des **alias purs des classes
-    # natives Dentaku** déclarés dans config/initializers/dentaku_french_aliases.rb.
-    # L'avantage : l'inférence de type de l'AST suit la classe native (ex: SI
-    # infère le type de ses branches dynamiquement), ce qui évite le bug de
-    # "0.0" affiché pour une formule SI retournant du texte. Aliases couverts :
-    # SI, SOMME, MOYENNE, ABS, ARRONDI, CONCATENER, GAUCHE, DROITE, STXT,
-    # NBCAR, CHERCHE, SUBSTITUE. Ne pas les redéclarer ici : ça écraserait
-    # l'alias par un add_function avec un type figé.
-    #
-    # MIN et MAX sont natifs Dentaku sous le même nom — pas besoin d'alias.
-    #
-    # Restent custom ici uniquement les fonctions qui n'ont pas d'équivalent
-    # natif (MAJUSCULE, MINUSCULE, SUPPRESPACE, VALEUR), les opérateurs
-    # logiques avec sémantique Ruby pure (ET, OU, NON) car les natifs
-    # AND/OR/NOT sont strictement booléens (retournent nil sur 0/""), et les
-    # fonctions de date.
-
-    # pf: Sémantique Ruby pure — seuls false/nil sont falsy. L'admin écrit
-    # ses comparaisons explicitement (`ET({Age} > 18, {Habitant} == "Yes")`).
-    calculator.add_function(:ET, :logical, -> (*args) {
-      raise Dentaku::ArgumentError, 'ET() nécessite au moins un argument' if args.empty?
-      args.all? { |arg| arg }
-    })
-    calculator.add_function(:OU, :logical, -> (*args) {
-      raise Dentaku::ArgumentError, 'OU() nécessite au moins un argument' if args.empty?
-      args.any? { |arg| arg }
-    })
-    calculator.add_function(:NON, :logical, -> (value) { !value })
-
-    calculator.add_function(:MAJUSCULE, :string, -> (text) { text.to_s.upcase })
-    calculator.add_function(:MINUSCULE, :string, -> (text) { text.to_s.downcase })
-    calculator.add_function(:SUPPRESPACE, :string, -> (text) { text.to_s.strip.gsub(/\s+/, ' ') })
-
-    # pf: CHERCHE custom (case-insensitive, 3e arg start, retourne 0 si non
-    # trouvé) — sémantique Excel utile pour l'admin, divergente de FIND natif.
-    calculator.add_function(:CHERCHE, :numeric, -> (search, text, start = 1) {
-      pos = text.to_s.downcase.index(search.to_s.downcase, start.to_i - 1)
-      pos ? pos + 1 : 0
-    })
-
-    # pf: SUBSTITUE custom (gsub — remplace toutes les occurrences). Substitute
-    # natif Dentaku fait sub (première occurrence seulement).
-    calculator.add_function(:SUBSTITUE, :string, -> (text, old_str, new_str) {
-      text.to_s.gsub(old_str.to_s, new_str.to_s)
-    })
-
-    # pf: conversion explicite texte → nombre (équivalent VALUE/CNUM d'Excel).
-    # Gère le séparateur décimal français (virgule) et retourne 0 si non parsable.
-    calculator.add_function(:VALEUR, :numeric, -> (text) {
-      str = text.to_s.strip
-      return 0 if str.empty?
-      match = str.match(/-?\d+(?:[.,]\d+)?/)
-      match ? match[0].tr(',', '.').to_f : 0
-    })
-
-    # pf: ENTIER tronque vers zéro (to_i Ruby) — différent de ARRONDI_INF (floor).
-    # ENTIER(-3.7) = -3 alors que ARRONDI_INF(-3.7) = -4.
-    # Utile pour caster un résultat numérique en entier afin d'éviter "xxx.0"
-    # en concaténation : CONCATENER("00", ENTIER({tdc750}), "000").
-    calculator.add_function(:ENTIER, :numeric, -> (n) {
-      next nil if n.nil?
-      n.to_f.to_i
-    })
-
-    # pf: MEDIANE — pas de fonction native median en Dentaku 3.5.4. Accepte
-    # une liste d'arguments OU un array (binding {bloc/sous-champ}). nil/blank
-    # ignorés. Médiane = valeur centrale (impair) ou moyenne des deux centrales.
-    calculator.add_function(:MEDIANE, :numeric, -> (*args) {
-      nums = args.flatten.compact.map(&:to_f).sort
-      next nil if nums.empty?
-      mid = nums.size / 2
-      nums.size.odd? ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2.0
-    })
-
-    # pf: JOINDRE(array, séparateur) — concatène les valeurs d'un array en une
-    # chaîne (équivalent texte de SOMME). Pensé pour agréger un sous-champ texte
-    # d'un bloc : JOINDRE({Partenaires/Raison sociale}, ", "). nil/vide ignorés.
-    # Pas de join natif en Dentaku → lambda custom (cf. CHERCHE/SUBSTITUE).
-    calculator.add_function(:JOINDRE, :string, -> (arr, separator = ', ') {
-      Array(arr).flatten.compact.map(&:to_s).reject(&:empty?).join(separator.to_s)
-    })
-
-    # pf: CONTIENT(liste, valeur) — test d'appartenance. Pensé pour les champs
-    # à choix multiple (type de colonne :enums, passés à Dentaku comme Array
-    # natif, cf. format_value_for_dentaku), fonctionne aussi sur un binding
-    # agrégat {bloc/sous-champ} et sur un champ à valeur simple.
-    # Comparaison EXACTE élément par élément, insensible à la casse et aux
-    # espaces de bord : à préférer à CHERCHE, qui fait une recherche de
-    # sous-chaîne et matche donc "Bus" sur l'option "Bus scolaire".
-    # L'insensibilité à la casse est délibérée — l'admin recopie à la main le
-    # libellé de l'option dans sa formule, une typo de casse donnerait sinon
-    # un false silencieux impossible à diagnostiquer.
-    calculator.add_function(:CONTIENT, :logical, -> (list, value) {
-      wanted = value.to_s.strip.downcase
-      next false if wanted.empty?
-
-      coerce_to_list(list).any? { |item| item.to_s.strip.downcase == wanted }
-    })
-
-    add_french_date_functions(calculator)
-  end
-
-  # pf: normalise l'argument liste de CONTIENT.
-  # - Array : binding :enums (choix multiple) ou agrégat {bloc/sous-champ}
-  # - String '["Vélo", "Bus"]' : sérialisation stockée par une formule qui
-  #   référence un choix multiple — sans ce reparsing, CONTIENT renverrait
-  #   false en cascade sur les formules transitives
-  # - String simple : choix simple, texte… traité comme une liste d'un élément
-  def coerce_to_list(value)
-    case value
-    when nil
-      []
-    when Array
-      value.flatten.compact
-    when String
-      parsed = parse_json_array(value)
-      parsed || [value]
-    else
-      [value]
-    end
-  end
-
-  def parse_json_array(string)
-    return nil unless string.strip.start_with?('[')
-
-    parsed = JSON.parse(string)
-    parsed.is_a?(Array) ? parsed.flatten.compact : nil
-  rescue JSON::ParserError
-    nil
-  end
-
-  # pf: Fonctions de date en français. Les champs date sont passés à Dentaku
-  # comme objets Date/DateTime natifs (cf. format_value_for_dentaku), ce qui
-  # permet d'utiliser aussi directement les opérateurs natifs +/-/</> et la
-  # fonction DURATION(n, years|months|days) exposée par Dentaku.
-  def add_french_date_functions(calculator)
-    calculator.add_function(:AUJOURDHUI, :datetime, -> { Date.current })
-    calculator.add_function(:MAINTENANT, :datetime, -> { DateTime.current })
-
-    calculator.add_function(:JOUR, :numeric, -> (d) {
-      d.nil? ? nil : to_date(d).day
-    })
-    calculator.add_function(:MOIS, :numeric, -> (d) {
-      d.nil? ? nil : to_date(d).month
-    })
-    calculator.add_function(:ANNEE, :numeric, -> (d) {
-      d.nil? ? nil : to_date(d).year
-    })
-    # pf: ISO 8601 : lundi = 1 ... dimanche = 7
-    calculator.add_function(:JOURSEM, :numeric, -> (d) {
-      d.nil? ? nil : to_date(d).cwday
-    })
-
-    calculator.add_function(:EST_PASSEE, :logical, -> (d) {
-      d.nil? ? false : to_date(d) < Date.current
-    })
-    calculator.add_function(:EST_FUTURE, :logical, -> (d) {
-      d.nil? ? false : to_date(d) > Date.current
-    })
-
-    # pf: Calcul d'âge en années révolues, avec gestion du cas où l'anniversaire
-    # n'est pas encore passé cette année.
-    calculator.add_function(:AGE, :numeric, -> (birth) {
-      next nil if birth.nil?
-      birth_date = to_date(birth)
-      today = Date.current
-      age = today.year - birth_date.year
-      if today.month < birth_date.month || (today.month == birth_date.month && today.day < birth_date.day)
-        age -= 1
-      end
-      age
-    })
-
-    # pf: Alias FR explicites pour DURATION — s'utilisent avec l'arithmétique
-    # Date ± Duration. Ex: {DateNaissance} + DUREE_ANNEES(18) → Date 18 ans plus tard.
-    calculator.add_function(:DUREE_ANNEES, :duration, -> (n) {
-      Dentaku::AST::Duration::Value.new(n.to_i, 'years')
-    })
-    calculator.add_function(:DUREE_MOIS, :duration, -> (n) {
-      Dentaku::AST::Duration::Value.new(n.to_i, 'months')
-    })
-    calculator.add_function(:DUREE_JOURS, :duration, -> (n) {
-      Dentaku::AST::Duration::Value.new(n.to_i, 'days')
-    })
-    # pf: DUREE_SEMAINES(n) = n * 7 jours — pas de unit 'weeks' dans Dentaku,
-    # on retombe sur 'days'.
-    calculator.add_function(:DUREE_SEMAINES, :duration, -> (n) {
-      Dentaku::AST::Duration::Value.new(n.to_i * 7, 'days')
-    })
-
-    # pf: Intervalles entre deux dates. Toutes nil-safe (n'importe quel
-    # argument nil → retourne nil pour propager le manque de donnée).
-    calculator.add_function(:JOURS_ENTRE, :numeric, -> (d1, d2) {
-      next nil if d1.nil? || d2.nil?
-      (to_date(d2) - to_date(d1)).to_i
-    })
-    # pf: Troncature vers zéro (5 jours → 0 semaine, -5 jours → 0 semaine).
-    # Pas la division entière Ruby (qui fait floor vers -∞).
-    calculator.add_function(:SEMAINES_ENTRE, :numeric, -> (d1, d2) {
-      next nil if d1.nil? || d2.nil?
-      days = (to_date(d2) - to_date(d1)).to_i
-      days.abs.div(7) * (days.negative? ? -1 : 1)
-    })
-    # pf: Différence en mois calendaires, indépendante du jour du mois
-    # (31 jan → 28 fév = 1, comme attendu par les usagers).
-    calculator.add_function(:MOIS_ENTRE, :numeric, -> (d1, d2) {
-      next nil if d1.nil? || d2.nil?
-      a = to_date(d1)
-      b = to_date(d2)
-      (b.year - a.year) * 12 + (b.month - a.month)
-    })
-    # pf: Années révolues (même logique que AGE, généralisée à deux dates).
-    # Symétrique : ANNEES_ENTRE(a, b) == -ANNEES_ENTRE(b, a).
-    # On calcule toujours sur (min, max) puis on rétablit le signe.
-    calculator.add_function(:ANNEES_ENTRE, :numeric, -> (d1, d2) {
-      next nil if d1.nil? || d2.nil?
-      a = to_date(d1)
-      b = to_date(d2)
-      sign = b >= a ? 1 : -1
-      from, to = sign == 1 ? [a, b] : [b, a]
-      years = to.year - from.year
-      if to.month < from.month || (to.month == from.month && to.day < from.day)
-        years -= 1
-      end
-      years * sign
-    })
-  end
-
-  # pf: Les fonctions date acceptent indifféremment Date/DateTime/Time.
-  # On normalise vers Date quand l'appelant veut un jour calendrier.
-  def to_date(value)
-    value.respond_to?(:to_date) ? value.to_date : value
-  end
-
-  def resolve_field_references(expression)
-    # Old method kept for backward compatibility
-    # Replace {stable_id} patterns with actual values
-    FormulaReferences.gsub(expression) do |ref, _match|
-      stable_id_str = ref.raw
-
-      # Try to parse as stable_id (integer), fallback to label for backward compatibility
-      if /^\d+$/.match?(stable_id_str)
-        champ = find_champ_by_stable_id(stable_id_str.to_i)
-        if champ.nil?
-          raise InvalidFieldReferenceError, "Champ ##{stable_id_str}"
-        end
-      else
-        # Fallback for old expressions using labels
-        champ = find_champ_by_label(stable_id_str)
-        if champ.nil?
-          raise InvalidFieldReferenceError, stable_id_str
-        end
-      end
-
-      get_champ_numeric_value(champ)
-    end
-  end
 
   def resolve_column_references(expression)
     # New method using FormulaColumnResolver for column-based formulas
     # Supports: {tdc456}, {dossier_number}, {tdc456/date_de_naissance}, etc.
     FormulaReferences.gsub(expression) do |ref, _match|
       reference = ref.raw
-
-      # For backward compatibility: if it's a plain number, treat as stable_id
-      if /^\d+$/.match?(reference)
-        champ = find_champ_by_stable_id_and_row(reference.to_i, @row_id)
-        if champ.nil?
-          raise InvalidFieldReferenceError, "Champ ##{reference}"
-        end
-        next register_variable(get_champ_numeric_value(champ))
-      end
 
       # New column-based resolution
       column, path = @resolver.resolve_with_path(reference)
@@ -765,7 +360,7 @@ class FormulaCalculationService
       # stockée en base, qui court-circuite le parsing de la colonne.
       return [] if value.blank?
 
-      coerce_to_list(value).map(&:to_s)
+      FormulaLanguage.coerce_to_list(value).map(&:to_s)
     else
       # pf: text, enum ou inconnu — conservé tel quel (String). Pour faire
       # des maths sur un champ textuel, utiliser explicitement VALEUR({champ}).
@@ -792,20 +387,6 @@ class FormulaCalculationService
     tdc.build_champ(dossier: @dossier, row_id: nil, stream: @dossier.stream).tap do |champ|
       champ.value = self.class.new(@dossier, locale: @locale, value_overrides: @value_overrides).compute_value(champ)
     end
-  end
-
-  def find_champ_by_label(label)
-    # Find champ by matching the libelle from the type_de_champ
-    # pf: use project_champs to avoid duplicates from different streams/revisions
-    all_champs.find do |champ|
-      champ.libelle&.strip&.casecmp?(label.strip)
-    end
-  end
-
-  def find_champ_by_stable_id(stable_id)
-    # Find champ by stable_id (more robust than label matching)
-    # pf: use project_champs to avoid duplicates from different streams/revisions
-    all_champs.find { |champ| champ.stable_id == stable_id }
   end
 
   def find_champ_by_stable_id_and_row(stable_id, row_id)
@@ -847,55 +428,6 @@ class FormulaCalculationService
     else
       @dossier.champs.filter { |c| c.stream == @dossier.stream }
     end
-  end
-
-  def get_champ_numeric_value(champ)
-    case champ.type_champ
-    when 'integer_number'
-      champ.value.present? ? champ.value.to_i : 0
-    when 'number', 'decimal_number'
-      champ.value.present? ? champ.value.to_f : 0
-    when 'yes_no'
-      champ.value == 'true' ? 1 : 0
-    when 'checkbox'
-      champ.value == 'on' ? 1 : 0
-    when 'formule'
-      # pf: calcul récursif — la formule référencée peut être numérique, booléenne
-      # ou texte. On dispatche selon formule_output_type pour convertir correctement.
-      result = compute_value(champ)
-      case champ.type_de_champ.formule_output_type
-      when 'boolean'
-        result == Champs::BooleanChamp::TRUE_VALUE ? 1 : 0
-      else # 'number', 'string', ou nil
-        result.is_a?(String) && result.match?(/\A-?\d+(\.\d+)?\z/) ? result.to_f : 0
-      end
-    when 'date'
-      # pf: Retourne un objet Date natif (le nom "numeric" est historique ;
-      # cette méthode sert de convertisseur type-aware pour Dentaku).
-      champ.value.present? ? Date.parse(champ.value) : nil
-    when 'datetime'
-      champ.value.present? ? DateTime.parse(champ.value) : nil
-    when 'drop_down_list', 'multiple_drop_down_list'
-      # Try to extract numbers from dropdown values
-      extract_number_from_text(champ.value)
-    else
-      # For text fields, try to extract numbers
-      extract_number_from_text(champ.value)
-    end
-  rescue StandardError
-    0
-  end
-
-  def extract_number_from_text(text)
-    return 0 if text.blank?
-
-    # Try to find a number in the text
-    number_match = text.to_s.match(/-?\d+(?:[.,]\d+)?/)
-    return 0 unless number_match
-
-    # Handle French decimal separator (comma)
-    number_string = number_match[0].tr(',', '.')
-    number_string.to_f
   end
 
   def format_result(result)

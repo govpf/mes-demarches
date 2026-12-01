@@ -759,7 +759,7 @@ describe TypesDeChamp::FormuleTypeDeChamp do
   # n'est plus fiable pour cette fonction.
   describe 'CLOCK_FUNCTION_NAMES invariant' do
     it 'all clock function names are registered in the Dentaku calculator' do
-      calc = FormulaCalculationService.new_calculator
+      calc = FormulaLanguage.calculator
       registry = calc.instance_variable_get(:@function_registry)
       TypesDeChamp::FormuleTypeDeChamp::CLOCK_FUNCTION_NAMES.each do |sym|
         klass = registry.get(sym)
