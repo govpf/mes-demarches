@@ -71,11 +71,15 @@ class FormulaPass
   end
 
   # Valeur de la formule, après le calcul de toutes les formules du dossier
-  # (au premier appel). N'enregistre rien.
+  # (au premier appel). N'enregistre rien. Un champ enregistré dont la formule
+  # n'est plus dans la révision (type de champ retiré) rend sa valeur en base.
   def value_for(champ)
     compute_all
     key = [champ.stable_id, champ.row_id]
-    @values.key?(key) ? @values[key] : compute(champ)
+    return @values[key] if @values.key?(key)
+    return champ.read_attribute(:value) if champ.persisted? && @graph.node(champ.stable_id).nil?
+
+    compute(champ)
   end
 
   def stale?

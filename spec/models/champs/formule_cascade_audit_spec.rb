@@ -55,12 +55,13 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
     it "recalcule les 10 formules quand la source change" do
       source_champ = dossier.champs.find { |c| c.type_de_champ.integer_number? }
       source_champ.update!(value: '100')
+      dossier.refresh_formulas_after(source_champ)
 
       # Vérifier que les formules ont été recalculées
       dossier.reload
       formule_champs = dossier.champs.filter { |c| c.type_de_champ.formule? }
       formule_champs.each do |fc|
-        expect(fc.compute_value_from_formula).to eq('200'), "Formule #{fc.libelle} non recalculée"
+        expect(fc.value).to eq('200'), "Formule #{fc.libelle} non recalculée"
       end
     end
 
@@ -500,8 +501,6 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
     end
 
     it 'affiche la formule aval à jour après modification de l\'expression amont' do
-      pending 'refonte « passe accumulante » appliquée à l\'affichage en brouillon ' \
-              '(docs/superpowers/specs/2026-05-28-formule-passe-accumulante-design.md §3 bis)'
       expect(revision).to be_draft
       expect(affiche(plus_un_tdc)).to eq('21')
 
@@ -509,6 +508,66 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
 
       expect(affiche(double_tdc)).to eq('30')
       expect(affiche(plus_un_tdc)).to eq('31')
+    end
+  end
+
+  # pf: lecture de la valeur sur un dossier de test (révision brouillon) : la
+  # passe d'affichage mémorisée par le dossier est jetée quand une source
+  # change, et une condition de visibilité qui lit une formule pendant la
+  # passe ne la relance pas à l'infini (Review Focus 1 et 5 du plan PR 2).
+  describe 'dossier de test : lecture de la valeur par la passe d\'affichage' do
+    include Logic
+
+    let(:procedure) do
+      create(:procedure, types_de_champ_public: [
+        { type: :integer_number, libelle: 'Source', stable_id: 60 },
+        { type: :formule, libelle: 'Double', stable_id: 61, formule_expression: '{tdc60} * 2' },
+        {
+          type: :text, libelle: 'Détail', stable_id: 62,
+          condition: greater_than(champ_value(61), constant(5)),
+        },
+        { type: :formule, libelle: 'Écho', stable_id: 63, formule_expression: '{tdc62}' },
+      ])
+    end
+    let(:dossier_test) { create(:dossier, procedure:) }
+    let(:revision) { dossier_test.revision }
+    let(:source) { revision.types_de_champ.find { _1.stable_id == 60 } }
+    let(:double) { revision.types_de_champ.find { _1.stable_id == 61 } }
+    let(:detail) { revision.types_de_champ.find { _1.stable_id == 62 } }
+    let(:echo) { revision.types_de_champ.find { _1.stable_id == 63 } }
+
+    before do
+      expect(revision).to be_draft
+      champ = dossier_test.champ_for_update(source, row_id: nil, updated_by: 'test')
+      champ.update!(value: '5')
+      dossier_test.refresh_formulas_after(champ)
+    end
+
+    it 'voit la nouvelle valeur après la modification d’une source dans la même requête' do
+      expect(dossier_test.project_champ(double).value).to eq('10')
+      champ = dossier_test.champ_for_update(source, row_id: nil, updated_by: 'test')
+      champ.update!(value: '7')
+      dossier_test.refresh_formulas_after(champ)
+      expect(dossier_test.project_champ(double).value).to eq('14')
+    end
+
+    it 'jette la passe d’affichage à chaque appel de refresh_formulas_after, même sans rien à écrire' do
+      passe = dossier_test.formula_pass
+      expect(dossier_test.formula_pass).to equal(passe)
+
+      # Source elle-même formule : sortie anticipée de refresh_formulas_after.
+      dossier_test.refresh_formulas_after(dossier_test.project_champ(double))
+      expect(dossier_test.formula_pass).not_to equal(passe)
+
+      passe = dossier_test.formula_pass
+      # Pas de champ du tout : première sortie anticipée.
+      dossier_test.refresh_formulas_after(nil)
+      expect(dossier_test.formula_pass).not_to equal(passe)
+    end
+
+    it 'ne boucle pas quand une condition de visibilité lit une formule pendant la passe' do
+      expect { Timeout.timeout(5) { dossier_test.project_champ(echo).value } }.not_to raise_error
+      expect(dossier_test.project_champ(detail).visible?).to be(true)
     end
   end
 

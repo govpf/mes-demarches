@@ -37,7 +37,7 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
   FORMULA_NOT_COMPUTED_MARKER = '—'
 
   def champ_value(champ)
-    raw = champ.read_attribute(:value)
+    raw = champ.value
     return FORMULA_NOT_COMPUTED_MARKER if raw.nil?
     return champ_default_value if raw == ''
 
@@ -54,7 +54,7 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
   end
 
   def champ_value_for_export(champ, path = :value)
-    raw = champ.read_attribute(:value)
+    raw = champ.value
     # pf: pour l'export, pas de marker — nil et "" ressortent vides (cellule
     # vide dans CSV/Excel). Le marker "—" est uniquement pour l'affichage UI.
     return nil if raw.blank?

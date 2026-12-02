@@ -8,17 +8,14 @@ describe Champs::FormuleChamp do
     allow(champ).to receive(:type_de_champ).and_return(type_de_champ)
   end
 
-  # pf: depuis la phase 4 (option 3), la value n'est plus calculée à la
-  # validation (before_validation supprimé). Le calcul passe par
-  # compute_value_from_formula (méthode publique appelée par
-  # compute_formulas_in_order pour la persistence ou par project_champ pour
-  # l'affichage en draft revision).
-  describe '#compute_value_from_formula (formerly stored via before_validation)' do
+  # pf: la valeur non figée d'une formule est lue dans la passe du dossier
+  # (Dossier#formula_pass) ; la validation ne calcule rien.
+  describe '#value (calcul par la passe)' do
     context 'with simple expression' do
       let(:expression) { '1 + 1' }
 
       it 'returns the computed value' do
-        expect(champ.compute_value_from_formula).to eq('2')
+        expect(champ.value).to eq('2')
       end
     end
 
@@ -26,7 +23,7 @@ describe Champs::FormuleChamp do
       let(:expression) { 'CONCAT({Prénom}, " ", {Nom})' }
 
       it 'returns error message for unsupported functions' do
-        expect(champ.compute_value_from_formula).to include('Erreur')
+        expect(champ.value).to include('Erreur')
       end
     end
 
@@ -34,7 +31,7 @@ describe Champs::FormuleChamp do
       let(:expression) { '' }
 
       it 'returns empty string (no computation)' do
-        expect(champ.compute_value_from_formula).to eq('')
+        expect(champ.value).to eq('')
       end
     end
 
@@ -42,7 +39,7 @@ describe Champs::FormuleChamp do
       let(:expression) { nil }
 
       it 'returns empty string (no computation)' do
-        expect(champ.compute_value_from_formula).to eq('')
+        expect(champ.value).to eq('')
       end
     end
   end
@@ -120,10 +117,9 @@ describe Champs::FormuleChamp do
   # :store_computed_value. La validation ne déclenche plus aucun calcul.
   # Les anciens tests sur la garde anti-orphelin (TDC supprimé) et sur le
   # comportement validate des champs non persistés ne sont plus pertinents :
-  # validate ne fait rien sur le value. Voir compute_value_from_formula
-  # ci-dessus pour la logique de calcul.
+  # validate ne fait rien sur le value. Voir #value pour la lecture.
 
-  describe '#compute_value_from_formula' do
+  describe '#value (dossier construit en mémoire)' do
     let(:dossier) { build(:dossier) }
     let(:formule_champ) { Champs::FormuleChamp.new(dossier: dossier) }
 
@@ -135,7 +131,7 @@ describe Champs::FormuleChamp do
       let(:expression) { '2 + 2' }
 
       it 'computes the result' do
-        expect(formule_champ.compute_value_from_formula).to eq('4')
+        expect(formule_champ.value).to eq('4')
       end
     end
 
@@ -143,7 +139,7 @@ describe Champs::FormuleChamp do
       let(:expression) { '' }
 
       it 'returns empty string' do
-        expect(formule_champ.compute_value_from_formula).to eq('')
+        expect(formule_champ.value).to eq('')
       end
     end
 
@@ -155,8 +151,132 @@ describe Champs::FormuleChamp do
       end
 
       it 'returns error message' do
-        expect(formule_champ.compute_value_from_formula).to include('Erreur')
+        expect(formule_champ.value).to include('Erreur')
       end
+    end
+  end
+
+  # pf: règle de lecture (§ 6.3 et 6.4 du design doc
+  # 2026-11-27-formule-refonte-graphe-et-passe-design.md) : valeur en base
+  # quand elle est figée, sinon valeur de la passe du dossier.
+  describe '#value (valeur figée ou calculée)' do
+    # Stub du before racine (champ isolé) : sans objet ici.
+    let(:expression) { '' }
+    let(:procedure) do
+      create(:procedure, :published, types_de_champ_public: [
+        { type: :integer_number, libelle: 'Source', stable_id: 50 },
+        { type: :formule, libelle: 'Double', stable_id: 51, formule_expression: '{tdc50} * 2' },
+      ])
+    end
+    let(:dossier) { create(:dossier, procedure:) }
+    let(:dossier_test) { create(:dossier, procedure:, revision: procedure.draft_revision) }
+    let(:dossier_termine) { create(:dossier, :accepte, procedure:).tap { sans_formule_enregistree(_1) } }
+    let(:double) { dossier.revision.types_de_champ.find { _1.stable_id == 51 } }
+    let(:double_brouillon) { dossier_test.revision.types_de_champ.find { _1.stable_id == 51 } }
+
+    # La factory enregistre un champ par type de champ, formule comprise.
+    def sans_formule_enregistree(d)
+      Champ.where(dossier: d, stable_id: 51).delete_all
+      d.reload
+    end
+
+    def saisir_source(d, value)
+      source = d.revision.types_de_champ.find { _1.stable_id == 50 }
+      d.champ_for_update(source, row_id: nil, updated_by: 'test').update!(value:)
+    end
+
+    # Champ formule enregistré avec une valeur donnée, sans recalcul.
+    def enregistrer(d, tdc, value)
+      d.champ_for_update(tdc, row_id: nil, updated_by: 'test').update_columns(value:)
+    end
+
+    def projete(tdc) = Dossier.find(dossier.id).project_champ(tdc)
+    def projete_test(tdc) = Dossier.find(dossier_test.id).project_champ(tdc)
+    def projete_termine(tdc) = Dossier.find(dossier_termine.id).project_champ(tdc)
+
+    before do
+      expect(procedure.draft_revision).to be_draft
+      [dossier, dossier_test].each do |d|
+        sans_formule_enregistree(d)
+        saisir_source(d, '5')
+      end
+    end
+
+    it 'renvoie la valeur en base pour un champ enregistré sur une révision publiée' do
+      enregistrer(dossier, double, '999')
+      expect(projete(double).value).to eq('999')
+    end
+
+    it 'calcule un champ non enregistré' do
+      expect(projete(double).value).to eq('10')
+    end
+
+    it 'calcule un champ non enregistré lu hors de project_champ' do
+      champ = double.build_champ(dossier: Dossier.find(dossier.id), row_id: nil)
+      expect(champ.value).to eq('10')
+    end
+
+    it 'calcule toujours sur une révision brouillon' do
+      enregistrer(dossier_test, double_brouillon, '999')
+      expect(projete_test(double_brouillon).value).to eq('10')
+    end
+
+    it 'ne calcule pas sur un dossier terminé, même de test' do
+      enregistrer(dossier_test, double_brouillon, '999')
+      dossier_test.update_columns(state: 'accepte', processed_at: Time.zone.now)
+      expect(projete_test(double_brouillon).value).to eq('999')
+    end
+
+    it 'renvoie vide pour un champ non enregistré sur un dossier terminé' do
+      expect(projete_termine(double).value).to be_nil
+    end
+
+    it 'rend telle quelle une valeur posée par la passe' do
+      porteur = double.build_champ(dossier:, row_id: nil, stream: dossier.stream).tap { _1.value = '123' }.mark_value_as_computed!
+      expect(dossier).not_to receive(:formula_pass)
+      expect(porteur.value).to eq('123')
+    end
+
+    it 'ne calcule pas dans la vue « version d’origine »' do
+      dossier.with_user_history_stream { expect(dossier.project_champ(double).value).to be_nil }
+    end
+
+    it 'renvoie la valeur en base pour un champ enregistré dont la formule a été retirée de la révision' do
+      enregistrer(dossier_test, double_brouillon, '999')
+      procedure.draft_revision.remove_type_de_champ(51)
+      orphelin = Dossier.find(dossier_test.id).champs.find { _1.stable_id == 51 }
+      expect(orphelin.value).to eq('999')
+    end
+
+    it 'renvoie la valeur en base pour un champ formule sans dossier' do
+      expect(Champs::FormuleChamp.new(value: '3').value).to eq('3')
+    end
+
+    it 'ne modifie ni l’attribut ni son suivi de modification à la lecture' do
+      enregistrer(dossier_test, double_brouillon, '999')
+      champ = projete_test(double_brouillon)
+
+      expect(champ.value).to eq('10')
+      expect(champ.read_attribute(:value)).to eq('999')
+      expect(champ.value_changed?).to be(false)
+      expect(champ.changed?).to be(false)
+
+      champ.value = '42'
+      expect(champ.read_attribute(:value)).to eq('42')
+      expect(champ.value_changed?).to be(true)
+    end
+
+    it 'un champ figé relu puis sauvegardé ne déclenche aucune écriture' do
+      enregistrer(dossier, double, '999')
+      champ = projete(double)
+      expect(champ.value).to eq('999')
+
+      writes = []
+      callback = -> (*, payload) { writes << payload[:sql] if payload[:sql].match?(/\A\s*(UPDATE|INSERT)/i) }
+      ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') { champ.save! }
+
+      expect(writes).to be_empty
+      expect(champ.reload.read_attribute(:value)).to eq('999')
     end
   end
 end

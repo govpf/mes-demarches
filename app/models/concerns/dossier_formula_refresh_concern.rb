@@ -49,7 +49,7 @@ module DossierFormulaRefreshConcern
   end
 
   # pf: Recalcule les formules avec formule_deps['has_state'] = true après une transition d'état.
-  # Appelée depuis les callbacks after_commit_passer_en_* de Dossier.
+  # Appelée par l'after_commit de ce concern (refresh_state_dependent_formulas_if_needed).
   def refresh_state_dependent_formulas
     run_formula_pass(:state, revision.formula_graph.flagged_with_downstream('has_state'))
   end
@@ -113,10 +113,7 @@ module DossierFormulaRefreshConcern
     return if stable_ids.empty?
     # pf: source sur un tampon et aval entièrement privé : la passe sauterait
     # tout, inutile d'en construire une.
-    if champ.stream != Champ::MAIN_STREAM && stable_ids.all? { graph.node(_1).type_de_champ.private? }
-      reset_formula_pass
-      return
-    end
+    return if champ.stream != Champ::MAIN_STREAM && stable_ids.all? { graph.node(_1).type_de_champ.private? }
 
     # pf: with_champ_stream entoure la construction de la passe : elle lit les
     # champs du flux de la source et y écrit. Sur un tampon, la passe saute les
@@ -125,6 +122,11 @@ module DossierFormulaRefreshConcern
     with_champ_stream(champ) do
       run_formula_pass(:source, stable_ids, row_id:, source_private: champ.type_de_champ.private?)
     end
+  ensure
+    # pf: la source a changé : la passe d'affichage mémorisée est périmée même
+    # quand il n'y a rien à écrire (sorties anticipées ci-dessus), par exemple
+    # sur un dossier de test où la valeur est calculée à l'affichage.
+    reset_formula_pass
   end
 
   # pf: Recalcul des formules d'un dossier, dans l'ordre du graphe de la
@@ -195,11 +197,21 @@ module DossierFormulaRefreshConcern
     end.uniq(&:public_id)
   end
 
-  # pf: oubli de la passe mémorisée par le dossier, appelé à la fin de chaque
-  # point d'entrée d'écriture. Vide pour l'instant : la tâche suivante y
-  # remettra à zéro la passe de lecture des valeurs (dossier.formula_pass).
+  # pf: passe d'affichage mémorisée par le dossier, lue par
+  # Champs::FormuleChamp#value quand la valeur n'est pas figée. Calculée une
+  # fois par requête (au premier value_for), reconstruite si le dossier a
+  # changé de flux ou vidé son cache de champs (FormulaPass#stale? : une
+  # comparaison d'identité, appelée à chaque lecture).
+  def formula_pass
+    @formula_pass = nil if @formula_pass&.stale?
+    @formula_pass ||= FormulaPass.new(self)
+  end
+
+  # pf: oubli de la passe d'affichage mémorisée, appelé à la fin de chaque
+  # point d'entrée d'écriture : la lecture suivante recalcule avec les valeurs
+  # à jour.
   def reset_formula_pass
-    nil
+    @formula_pass = nil
   end
 
   private

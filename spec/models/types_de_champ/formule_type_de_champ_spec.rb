@@ -427,7 +427,9 @@ describe TypesDeChamp::FormuleTypeDeChamp do
   # rendue brute par la base.
   describe '#champ_value (display layer)' do
     let(:dossier) { create(:dossier) }
-    let(:champ) { Champs::FormuleChamp.new(dossier: dossier) }
+    # pf: champ porteur d'une valeur donnée (comme ceux que pose la passe) :
+    # on teste la mise en forme de cette valeur, pas son calcul.
+    let(:champ) { Champs::FormuleChamp.new(dossier: dossier).mark_value_as_computed! }
 
     before do
       allow(champ).to receive(:type_de_champ).and_return(type_de_champ)
