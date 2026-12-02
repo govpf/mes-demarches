@@ -205,6 +205,30 @@ class CatchupTest < Minitest::Test
     assert_nil lu['dossier']
   end
 
+  # Une session arrêtée par la limite d'utilisation du compte n'a rien tenté : elle ne doit
+  # ni compter dans les deux échecs, ni empêcher un nouvel essai au créneau suivant.
+  def test_annuler_tentative_retire_la_derniere_et_permet_de_reessayer_le_jour_meme
+    maintenant = Time.new(2026, 12, 2, 7)
+    Catchup.poser(@chemin, lot: 'L', valeur: 'preparation', devpf_sha: 'aaa', tentative: true, maintenant: Time.new(2026, 12, 1, 7))
+    Catchup.poser(@chemin, lot: 'L', valeur: 'preparation', devpf_sha: 'aaa', tentative: true, maintenant:)
+    Catchup.poser(@chemin, lot: 'L', valeur: 'echec', annuler_tentative: true, maintenant:)
+    lu = Catchup::Etat.lire(@chemin)
+    assert_equal [{ 'date' => '2026-12-01', 'devpf_sha' => 'aaa' }], lu['tentatives']
+    assert_equal [:preparer, 'nouvelle tentative'], decider(etat: lu, aujourd_hui: Date.new(2026, 12, 2))
+  end
+
+  def test_annuler_tentative_sans_tentative_ne_plante_pas
+    Catchup.poser(@chemin, lot: 'L', valeur: 'echec', annuler_tentative: true)
+    assert_equal [], Catchup::Etat.lire(@chemin)['tentatives']
+  end
+
+  def test_cli_poser_annuler_tentative
+    cli('poser', '--etat', @chemin, '--lot', 'L', '--valeur', 'preparation', '--tentative')
+    _, statut = cli('poser', '--etat', @chemin, '--lot', 'L', '--valeur', 'echec', '--annuler-tentative')
+    assert statut.success?
+    assert_equal [], Catchup::Etat.lire(@chemin)['tentatives']
+  end
+
   def test_poser_refuse_une_valeur_inconnue
     assert_raises(ArgumentError) { Catchup.poser(@chemin, lot: 'L', valeur: 'fini') }
   end

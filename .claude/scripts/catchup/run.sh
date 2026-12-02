@@ -22,6 +22,10 @@ source "${CATCHUP_ENV:-$ICI/catchup.env}"
 
 # cron ne fournit que /usr/bin:/bin : ruby (rbenv), bundle, bun, node et claude sont ailleurs.
 export PATH="${CATCHUP_PATH:+$CATCHUP_PATH:}$PATH"
+# cron ne définit pas non plus de langue : sans UTF-8, Ruby lit les sorties de git en US-ASCII
+# et le planificateur plante sur le premier nom de fichier ou message accentué.
+export LANG="${CATCHUP_LANG:-C.UTF-8}"
+export LC_ALL="$LANG"
 
 ETAT="$CATCHUP_STATE_DIR/etat.json"
 PLAN="$CATCHUP_STATE_DIR/plan.json"
@@ -163,5 +167,12 @@ if [ -f "$DOSSIER" ]; then
 else
   final=echec
 fi
-ruby "$CATCHUP_RB" poser --etat "$ETAT" --lot "$RELEASE" --valeur "$final" --dossier "$DOSSIER"
+# Session arrêtée d'emblée par la limite d'utilisation du compte : elle n'a rien tenté. La
+# tentative n'est pas comptée, le créneau suivant réessaiera.
+options_etat=(--dossier "$DOSSIER")
+if [ "$final" = "echec" ] && grep -qiE "hit your .*limit|usage limit" "$SESSION_LOG" 2>/dev/null; then
+  journal "Limite d'utilisation du compte atteinte : tentative non comptée, nouvel essai au prochain créneau."
+  options_etat=(--annuler-tentative)
+fi
+ruby "$CATCHUP_RB" poser --etat "$ETAT" --lot "$RELEASE" --valeur "$final" "${options_etat[@]}"
 journal "État final : $final (dossier : $DOSSIER, journal de session : $SESSION_LOG)."
