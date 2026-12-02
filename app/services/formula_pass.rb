@@ -68,6 +68,30 @@ class FormulaPass
     self
   end
 
+  # pf: rattrapage. Crée, sur le flux principal, le champ de chaque formule
+  # (ou de chaque ligne vivante d'une formule-ligne) sans champ enregistré,
+  # daté de written_at (created_at et updated_at). Ne modifie aucun champ
+  # existant (dont la valeur en base sert d'amont aux formules créées) ;
+  # n'altère ni updated_at ni last_champ_updated_at du dossier. Rend le
+  # nombre de champs créés.
+  def backfill_missing_formulas(written_at:)
+    existing = @dossier.champs.filter { _1.stream == Champ::MAIN_STREAM }.map(&:public_id).to_set
+    created = 0
+
+    @dossier.with_main_stream do
+      @graph.formula_stable_ids.each do |stable_id|
+        type_de_champ = @graph.node(stable_id).type_de_champ
+        row_ids_in_scope(@graph.node(stable_id), nil).each do |row_id|
+          next if existing.include?(type_de_champ.public_id(row_id))
+
+          compute_and_store(type_de_champ, row_id, :backfill, written_at:)
+          created += 1
+        end
+      end
+    end
+    created
+  end
+
   # Valeur au format enregistré de la formule pour formule_champ.row_id.
   def compute(formule_champ)
     evaluate_at(formule_champ.type_de_champ, formule_champ.row_id)
@@ -167,10 +191,10 @@ class FormulaPass
     row_id && rows.include?(row_id) ? [row_id] : rows
   end
 
-  def compute_and_store(type_de_champ, row_id, reason)
+  def compute_and_store(type_de_champ, row_id, reason, written_at: nil)
     key = [type_de_champ.stable_id, row_id]
     value = @values.key?(key) ? @values[key] : evaluate_at(type_de_champ, row_id)
-    store(type_de_champ, row_id, value, touch: !SILENT_REASONS.include?(reason))
+    store(type_de_champ, row_id, value, touch: !SILENT_REASONS.include?(reason), written_at:)
   rescue StandardError => e
     raise unless SILENT_REASONS.include?(reason)
 
@@ -178,9 +202,15 @@ class FormulaPass
   end
 
   # Enregistrement d'une valeur : écrit seulement si elle diffère de la valeur
-  # en base ; crée le champ s'il manque sur le flux courant.
-  def store(type_de_champ, row_id, value, touch:)
+  # en base ; crée le champ s'il manque sur le flux courant. Avec written_at
+  # (raison :backfill), le champ créé porte cette date en created_at et
+  # updated_at.
+  def store(type_de_champ, row_id, value, touch:, written_at: nil)
     champ = stored_champs[type_de_champ.public_id(row_id)] || create_champ(type_de_champ, row_id)
+    if written_at
+      champ.update_columns(value:, created_at: written_at, updated_at: written_at)
+      return
+    end
     return if champ.read_attribute(:value) == value
 
     champ.update_columns(touch ? { value:, updated_at: Time.zone.now } : { value: })
