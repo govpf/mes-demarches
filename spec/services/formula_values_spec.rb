@@ -29,7 +29,14 @@ describe FormulaValues do
       expect(row_value('integer_number', '5')).to eq(5)
       expect(row_value('decimal_number', '5')).to eq(5.0)
       expect(row_value('yes_no', 'true')).to be(true)
+      expect(row_value('yes_no', 'false')).to be(false)
+      expect(row_value('yes_no', '')).to be_nil
+      expect(row_value('checkbox', 'true')).to be(true)
       expect(row_value('checkbox', 'on')).to be(true)
+      expect(row_value('checkbox', 'false')).to be(false)
+      expect(row_value('checkbox', '')).to be(false)
+      expect(described_class.typed_row_value(nil, double('tdc', type_champ: 'checkbox'))).to be(false)
+      expect(described_class.typed_row_value(nil, double('tdc', type_champ: 'yes_no'))).to be_nil
       expect(row_value('date', '2026-01-15')).to eq(Date.new(2026, 1, 15))
       expect(row_value('text', 'abc')).to eq('abc')
       expect(row_value('text', '')).to be_nil
