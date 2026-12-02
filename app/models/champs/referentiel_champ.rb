@@ -125,6 +125,11 @@ class Champs::ReferentielChamp < Champ
       v.to_s
     in [:multiple_drop_down_list, Array => arr] if ReferentielMappingUtils.array_of_supported_simple_types?(arr)
       arr.compact.to_json
+    # pf: communes / codes postaux de Polynésie — la valeur doit être un libellé exact de la liste
+    in [:commune_de_polynesie, v]
+      APIGeo::API.commune_by_free_value(v)&.then { APIGeo::API.city_postal_code(it) }
+    in [:code_postal_de_polynesie, v]
+      APIGeo::API.commune_by_free_value(v)&.then { APIGeo::API.postal_code_city_label(it) }
     in [:checkbox | :yes_no, v]
       bool = ActiveModel::Type::Boolean.new.cast(v)
       bool.nil? ? nil : (bool ? Champs::BooleanChamp::TRUE_VALUE : Champs::BooleanChamp::FALSE_VALUE)

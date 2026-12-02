@@ -57,6 +57,30 @@ class APIGeo::API
     polynesian_cities.find { postal_code_city_label(_1) == value }
   end
 
+  # pf: retrouve une commune à partir d'une valeur libre (préremplissage depuis un référentiel).
+  # Accepte, sans tenir compte de la casse ni des accents : le libellé de l'une des deux listes
+  # (« Arue - Tahiti - 98701 » ou « 98701 - Arue - Tahiti »), un nom de commune ou un code postal.
+  # Un nom ou un code postal partagé par plusieurs lignes est ambigu : on renvoie nil plutôt que de deviner.
+  def self.commune_by_free_value(value)
+    needle = normalize_city_label(value)
+    return nil if needle.blank?
+
+    by_label = polynesian_cities.find do |city|
+      [city_postal_code(city), postal_code_city_label(city)].any? { normalize_city_label(_1) == needle }
+    end
+    return by_label if by_label
+
+    [:commune, :code_postal].each do |key|
+      matches = polynesian_cities.filter { normalize_city_label(_1[key]) == needle }
+      return matches.first if matches.one?
+    end
+    nil
+  end
+
+  def self.normalize_city_label(value)
+    I18n.transliterate(value.to_s.unicode_normalize(:nfc)).downcase.squish
+  end
+
   private
 
   def self.postal_code_city_label(e)
