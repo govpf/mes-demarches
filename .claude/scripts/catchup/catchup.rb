@@ -11,7 +11,7 @@
 #   catchup.rb etat    --etat ETAT.json                             → l'état en JSON, ou {}
 #   catchup.rb poser   --etat ETAT.json --lot LOT --valeur VALEUR
 #                      [--devpf-sha SHA] [--dossier CHEMIN] [--journal CHEMIN]
-#                      [--session ID] [--tentative]
+#                      [--session ID] [--tentative] [--annuler-tentative]
 #
 # Conception : docs/superpowers/specs/2026-11-27-preparation-quotidienne-lot-upstream-design.md
 
@@ -84,8 +84,9 @@ module Catchup
   end
 
   # Met à jour l'état d'un lot. Les champs non fournis sont conservés ; changer de lot repart
-  # d'un état vierge. `tentative: true` ajoute une entrée datée à l'historique des tentatives.
-  def poser(chemin, lot:, valeur:, devpf_sha: nil, dossier: nil, journal: nil, session: nil, tentative: false, maintenant: Time.now)
+  # d'un état vierge. `tentative: true` ajoute une entrée datée à l'historique des tentatives ;
+  # `annuler_tentative: true` retire la dernière (session qui n'a rien pu tenter).
+  def poser(chemin, lot:, valeur:, devpf_sha: nil, dossier: nil, journal: nil, session: nil, tentative: false, annuler_tentative: false, maintenant: Time.now)
     raise ArgumentError, "valeur inconnue : #{valeur} (attendu : #{VALEURS.join(', ')})" if !VALEURS.include?(valeur)
 
     etat = Etat.lire(chemin)
@@ -95,6 +96,7 @@ module Catchup
       .each { |cle, v| etat[cle] = v if !v.nil? }
     etat['tentatives'] ||= []
     etat['tentatives'] << { 'date' => maintenant.to_date.iso8601, 'devpf_sha' => etat['devpf_sha'] } if tentative
+    etat['tentatives'].pop if annuler_tentative
     etat['maj'] = maintenant.iso8601
     Etat.ecrire(chemin, etat)
     etat
@@ -125,6 +127,7 @@ module Catchup
       p.on('--journal F') { o[:journal] = _1 }
       p.on('--session ID') { o[:session] = _1 }
       p.on('--tentative') { o[:tentative] = true }
+      p.on('--annuler-tentative') { o[:annuler_tentative] = true }
     end.parse!(argv)
 
     case commande
@@ -140,7 +143,8 @@ module Catchup
       puts JSON.pretty_generate(Etat.lire(o.fetch(:etat)) || {})
     when 'poser'
       poser(o.fetch(:etat), lot: o.fetch(:lot), valeur: o.fetch(:valeur), devpf_sha: o[:devpf_sha],
-            dossier: o[:dossier], journal: o[:journal], session: o[:session], tentative: o[:tentative] || false)
+            dossier: o[:dossier], journal: o[:journal], session: o[:session], tentative: o[:tentative] || false,
+            annuler_tentative: o[:annuler_tentative] || false)
     else
       warn "Commande inconnue : #{commande.inspect}. Attendu : decider, etat ou poser."
       exit 2
