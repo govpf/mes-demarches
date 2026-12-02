@@ -189,7 +189,7 @@ PF de `project_champ`, `Champs::FormuleChamp#compute_value_from_formula`.
 `Champs::FormuleChamp#value` (fichier PF) :
 
 - renvoie la valeur en base quand elle est **figée**, c'est-à-dire quand le champ est enregistré et que la
-  révision du dossier n'est pas un brouillon ;
+  révision du dossier n'est pas un brouillon, ou quand le champ est enregistré et le dossier terminé ;
 - sinon interroge `dossier.formula_pass`, qui calcule en mémoire une fois par requête : le premier appel
   calcule toutes les formules du dossier dans l'ordre du graphe, les suivants sont des lectures de
   l'accumulateur ;
@@ -220,8 +220,9 @@ formules-ligne qui les sert.
 
 ### 6.4 Règle sur les dossiers terminés
 
-Un dossier terminé (accepté, refusé, classé sans suite) est **figé** : `value` renvoie la valeur en base, y
-compris sur un dossier de test, et la passe refuse tout calcul, sauf deux déclencheurs :
+Un dossier terminé (accepté, refusé, classé sans suite) est **figé** : `value` renvoie la valeur en base d'un
+champ enregistré, y compris sur un dossier de test, et la passe refuse toute écriture, sauf deux déclencheurs
+(plus le rebase et le rattrapage, cf. § 7) :
 
 1. **la transition d'état elle-même** : le recalcul des formules `has_state` et de leur aval, lancé par le
    `after_commit` au moment où le dossier devient terminé, reste en place. C'est la dernière écriture avant
@@ -308,8 +309,15 @@ production le 2026-11-27 ne trouve aucune expression à ce format.
 - **Écritures de la passe** (§ 6.2) : toute création d'un champ formule est une écriture système ; jamais
   d'annotation privée sur un tampon, jamais rien sur `user:history`. `updated_at` n'est pas modifié par les
   recalculs d'horloge et d'état. `compute_formulas_in_order` ne garde que `only:` et `system_write:`.
-- **Dossier terminé** (§ 6.4) : en plus des deux exceptions, le rebase et la tâche de rattrapage calculent. Un
-  champ formule non enregistré y rend une valeur vide (« — »).
+- **Dossier terminé** (§ 6.4) : en plus des deux exceptions, le rebase et la tâche de rattrapage calculent.
+  Seul un champ formule **enregistré** est figé ; un champ non enregistré est calculé à l'affichage, comme
+  avant la PR. Afficher « — » aurait vidé, entre le déploiement et la fin du rattrapage, les formules non
+  enregistrées des dossiers terminés (attestations comprises).
+- **Clonage** : `Champ#clone` ne copie pas la valeur des champs privés ; le clone recalcule ses formules
+  privées (une ligne d'accroche dans `dossier_clone_concern.rb`).
+- **Filets** : une erreur de recalcul à la clôture, à l'affichage ou dans la tâche de rattrapage est
+  journalisée et envoyée à Sentry sans interrompre la transition, l'affichage ni la tâche ; le rattrapage
+  traite chaque dossier dans une transaction.
 - **Déclencheur d'état corrigé** (§ 6.4) : à la clôture, les transitions font deux enregistrements dans la
   même transaction et le déclencheur ne voyait pas le changement de `processed_at`. Le concern PF mémorise
   désormais le changement en `after_save` et le lit au `after_commit`.
