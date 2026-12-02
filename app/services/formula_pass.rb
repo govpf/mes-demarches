@@ -30,9 +30,26 @@ class FormulaPass
   Scope = Data.define(:reason, :stable_ids, :row_id, :source_private, :written_at) do
     def initialize(reason:, stable_ids: nil, row_id: nil, source_private: false, written_at: nil)
       raise ArgumentError, "raison de recalcul inconnue : #{reason.inspect}" unless SCOPE_REASONS.include?(reason)
+      raise ArgumentError, "written_at réservé au rattrapage (raison : #{reason.inspect})" if written_at && reason != :backfill
 
       super
     end
+  end
+
+  # pf: un dossier terminé est figé (§ 6.4 du design doc
+  # 2026-11-27-formule-refonte-graphe-et-passe-design.md) : aucune écriture.
+  # Exceptions : la transition d'état (dernière écriture avant le gel), le
+  # rebase manuel, la tâche de rattrapage, et la modification d'une annotation
+  # privée. Seule définition de la règle : #run et les points d'entrée du
+  # dossier (DossierFormulaRefreshConcern#run_formula_pass) la consultent. Ne
+  # concerne pas l'affichage (#value_for), qui ne fait que calculer.
+  FROZEN_EXCEPTIONS = [:state, :rebase, :backfill].freeze
+
+  def self.frozen?(dossier, scope)
+    return false unless dossier.termine?
+    return false if FROZEN_EXCEPTIONS.include?(scope.reason)
+
+    !(scope.reason == :source && scope.source_private)
   end
 
   def initialize(dossier)
@@ -53,7 +70,7 @@ class FormulaPass
   # formule privée hors du flux principal est sautée (ni calculée, ni écrite).
   def run(scope)
     return self if @stream == Champ::USER_HISTORY_STREAM
-    return self if frozen_for?(scope)
+    return self if self.class.frozen?(@dossier, scope)
 
     wanted = scope.stable_ids&.to_set
     @graph.formula_stable_ids.each do |stable_id|
@@ -108,6 +125,7 @@ class FormulaPass
     compute(champ)
   rescue StandardError => e
     Rails.logger.error("[FormulaPass] dossier=#{@dossier.id} champ=#{champ.public_id} error=#{e.class}: #{e.message}")
+    Sentry.capture_exception(e, extra: { dossier_id: @dossier.id, champ: champ.public_id })
     stored_value_of(champ)
   end
 
@@ -146,19 +164,6 @@ class FormulaPass
   end
 
   private
-
-  # pf: un dossier terminé est figé (§ 6.4 du design doc
-  # 2026-11-27-formule-refonte-graphe-et-passe-design.md). Exceptions : la
-  # transition d'état (dernière écriture avant le gel), le rebase manuel et la
-  # tâche de rattrapage, et la modification d'une annotation privée.
-  FROZEN_EXCEPTIONS = [:state, :rebase, :backfill].freeze
-
-  def frozen_for?(scope)
-    return false unless @dossier.termine?
-    return false if FROZEN_EXCEPTIONS.include?(scope.reason)
-
-    !(scope.reason == :source && scope.source_private)
-  end
 
   # pf: seule lecture du privé upstream ; rend les champs de la révision
   # courante, tampon prioritaire sur le flux principal.

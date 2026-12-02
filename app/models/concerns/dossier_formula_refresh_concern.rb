@@ -206,9 +206,8 @@ module DossierFormulaRefreshConcern
   # rien ajouter dans DossierChampsConcern#project_champ. Disparition bruyante :
   # specs « #value sur un dossier chargé par Dossier.find » de formule_champ_spec
   # (zéro requête, une seule passe, flux du tampon).
-  def project_champ(type_de_champ, row_id: nil)
-    super.tap { attach_formula_champ(_1) }
-  end
+  # Signature (...) : suit toute évolution de la signature upstream.
+  def project_champ(...) = super.tap { attach_formula_champ(_1) }
 
   # pf: même rattachement pour les champs lus par les conditions de visibilité
   # (ChampConditionalConcern#champs_for_condition), qui ne passent pas par
@@ -249,6 +248,17 @@ module DossierFormulaRefreshConcern
     @formula_pass = nil
   end
 
+  # pf: recalcul des annotations privées (racines et formules-ligne), appelé :
+  #   - en fin de DossierChampsConcern#merge_buffer_champs, une fois les
+  #     sources d'un tampon promues sur main (tant que le dossier était sur le
+  #     tampon, la passe les a sautées) ;
+  #   - en fin de DossierCloneConcern#clone : Champ#clone ne copie pas la
+  #     valeur des champs privés, les formules privées arrivent vides.
+  def recompute_private_formulas
+    stable_ids = revision.formula_graph.private_formula_stable_ids
+    compute_formulas_in_order(only: stable_ids) if stable_ids.any?
+  end
+
   private
 
   def attach_formula_champ(champ)
@@ -268,31 +278,32 @@ module DossierFormulaRefreshConcern
     @state_timestamp_changed = false
   end
 
+  # pf: filet : une erreur de recalcul ne casse ni la transition (déjà
+  # commitée) ni les after_commit suivants (courriels de décision).
   def refresh_state_dependent_formulas_if_needed
     changed = @state_timestamp_changed
     @state_timestamp_changed = false
     return unless changed
     return unless has_state_dependent_formula?
     refresh_state_dependent_formulas
+  rescue StandardError => e
+    Rails.logger.error("[FormulaRefresh] dossier=#{id} error=#{e.class}: #{e.message}")
+    Sentry.capture_exception(e, extra: { dossier_id: id })
   end
 
   def has_state_dependent_formula?
     revision.present? && revision.formula_graph.flagged('has_state').any?
   end
 
-  # pf: recalcul des annotations privées une fois les sources d'un tampon
-  # promues sur main (appelé en fin de DossierChampsConcern#merge_buffer_champs) :
-  # tant que le dossier était sur le tampon, la passe les a sautées.
-  def recompute_private_formulas
-    stable_ids = revision.formula_graph.private_formula_stable_ids
-    compute_formulas_in_order(only: stable_ids) if stable_ids.any?
-  end
-
-  # pf: une passe neuve par point d'entrée. stable_ids vide : rien à calculer.
+  # pf: une passe neuve par point d'entrée. stable_ids vide, ou dossier
+  # terminé figé pour ce périmètre (FormulaPass.frozen?) : rien à calculer,
+  # aucune passe construite.
   def run_formula_pass(reason, stable_ids, row_id: nil, source_private: false)
     return if stable_ids&.empty?
 
     scope = FormulaPass::Scope.new(reason:, stable_ids:, row_id:, source_private:)
+    return if FormulaPass.frozen?(self, scope)
+
     FormulaPass.new(self).run(scope)
     nil
   ensure

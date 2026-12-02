@@ -146,12 +146,12 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
       return
     end
 
-    # pf: Détection STATIQUE de référence circulaire (au lieu d'au runtime
-    # dans FormulaCalculationService#compute_value qui itérait `all_champs`
-    # pour chaque calcul, déclenchant des project_champs cascade en draft
-    # revision). Le cycle est une propriété intrinsèque du graphe de TDCs
-    # de la révision, indépendante du dossier ou des valeurs : on le valide
-    # une fois à la sauvegarde et on n'y revient plus.
+    # pf: Détection STATIQUE de référence circulaire (au lieu de l'ancienne
+    # détection au runtime, à chaque calcul, qui itérait `all_champs` et
+    # déclenchait des project_champs en cascade en draft revision). Le cycle
+    # est une propriété intrinsèque du graphe de TDCs de la révision,
+    # indépendante du dossier ou des valeurs : on le valide une fois à la
+    # sauvegarde et on n'y revient plus.
     if circular_reference?
       @type_de_champ.errors.add(:formule_expression, :circular_reference)
       return

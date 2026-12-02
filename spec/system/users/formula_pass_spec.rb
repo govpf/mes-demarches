@@ -2,7 +2,8 @@
 
 # pf: la passe accumulante prouvée à travers l'interface. Bloc répétable avec
 # une formule-ligne chaînée (Net lit Montant) et un agrégat hors bloc (Total).
-# Les formules-ligne sont enregistrées : elles survivent au rechargement.
+# L'écran suit la saisie et se réaffiche à l'identique au rechargement ;
+# l'enregistrement des formules-ligne est prouvé par la lecture en base.
 describe 'Passe de formules : formule-ligne chaînée et agrégat', js: true do
   let(:password) { SECURE_PASSWORD }
   let!(:user) { create(:user, password: password) }
@@ -33,7 +34,7 @@ describe 'Passe de formules : formule-ligne chaînée et agrégat', js: true do
     create(:dossier, :brouillon, :with_individual, procedure:, user:)
   end
 
-  scenario 'les formules-ligne et le total suivent la saisie et survivent au rechargement' do
+  scenario 'les formules-ligne et le total suivent la saisie, se réaffichent au rechargement et sont enregistrés en base' do
     login_as user, scope: :user
     visit brouillon_dossier_path(dossier)
     find('.dom-ready')

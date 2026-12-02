@@ -37,6 +37,7 @@ module DossierCloneConcern
       cloned_dossier.validate(:champs_public_value)
       cloned_dossier.save!
       cloned_dossier.rebase!
+      cloned_dossier.recompute_private_formulas # pf: les champs privés sont clonés sans valeur
     end
 
     cloned_dossier.index_search_terms_later

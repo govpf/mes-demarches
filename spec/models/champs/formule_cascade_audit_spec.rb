@@ -565,7 +565,7 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
       expect(dossier_test.formula_pass).not_to equal(passe)
     end
 
-    it 'ne boucle pas quand une condition de visibilité lit une formule pendant la passe' do
+    it 'ne boucle pas en calculant une formule qui lit un champ dont la condition de visibilité lit une formule' do
       expect { Timeout.timeout(5) { dossier_test.project_champ(echo).value } }.not_to raise_error
       expect(dossier_test.project_champ(detail).visible?).to be(true)
     end

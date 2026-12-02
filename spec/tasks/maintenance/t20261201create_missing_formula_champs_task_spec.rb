@@ -154,10 +154,43 @@ module Maintenance
       expect(described_class.collection).to be_a(ActiveRecord::Relation)
     end
 
-    it 'journalise une erreur sans l’exposer' do
+    it 'journalise une erreur sans l’exposer et l’envoie à Sentry' do
       allow(FormulaPass).to receive(:new).and_raise(StandardError, 'boom')
       expect(Rails.logger).to receive(:error).with(/\[FormulaBackfill\] dossier=#{en_construction.id} error=StandardError: boom/)
+      expect(Sentry).to receive(:capture_exception).with(an_instance_of(StandardError), extra: { dossier_id: en_construction.id })
       expect { described_class.process(en_construction) }.not_to raise_error
+    end
+
+    it 'annule les champs créés pour un dossier en échec et passe au suivant' do
+      appels = 0
+      allow_any_instance_of(FormulaPass).to receive(:store).and_wrap_original do |original, *args, **kwargs|
+        appels += 1
+        raise StandardError, 'boom' if appels == 2
+
+        original.call(*args, **kwargs)
+      end
+      allow(Rails.logger).to receive(:error)
+      allow(Sentry).to receive(:capture_exception)
+
+      expect { described_class.process(en_construction) }.not_to raise_error
+      expect(appels).to eq(2)
+      expect(Champ.where(dossier: en_construction, type: 'Champs::FormuleChamp')).to be_empty
+
+      described_class.process(accepte)
+      expect(en_base(total, dossier: accepte)).to eq('60')
+    end
+
+    it 'ne rejoue pas le tampon usager quand rien n’a été créé' do
+      premiere_ligne = en_construction.repetition_row_ids(bloc).first
+      described_class.process(en_construction)
+      en_construction.with_update_stream(en_construction.user) do
+        en_construction.champ_for_update(prix, row_id: premiere_ligne, updated_by: 'test').update!(value: '50')
+      end
+
+      dossier = Dossier.find(en_construction.id)
+      expect(dossier.user_buffer_changes?).to be(true)
+      expect(dossier).not_to receive(:refresh_formulas_after)
+      described_class.process(dossier)
     end
   end
 end

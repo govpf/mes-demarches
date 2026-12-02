@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 module Maintenance
-  # pf: crée les champs formule manquants des dossiers existants. Depuis la
-  # passe de calcul, une formule non enregistrée d'un dossier terminé n'est plus
-  # calculée à l'affichage : sans ce rattrapage, elle perdrait sa valeur. Aucun
-  # champ existant n'est réécrit.
+  # pf: crée les champs formule manquants des dossiers existants (dont les
+  # formules-ligne, jamais enregistrées avant la passe de calcul). Une fois
+  # enregistrée, la valeur d'un dossier terminé est figée et lisible en base ;
+  # d'ici là, l'affichage la calcule. Aucun champ existant n'est réécrit.
   class T20261201createMissingFormulaChampsTask < MaintenanceTasks::Task
     include RunnableOnDeployConcern
     include StatementsHelpersConcern
@@ -21,13 +21,18 @@ module Maintenance
       Dossier.where(revision_id: revision_ids)
     end
 
+    # pf: un dossier est traité en entier ou pas du tout : une erreur annule
+    # les champs créés pour lui, il sera repris entièrement à la relance.
     def process(dossier)
       Dossier.no_touching do
-        FormulaPass.new(dossier).backfill_missing_formulas(written_at: dossier.depose_at || dossier.created_at)
-        replay_user_buffer_sources(dossier)
+        dossier.transaction do
+          created = FormulaPass.new(dossier).backfill_missing_formulas(written_at: dossier.depose_at || dossier.created_at)
+          replay_user_buffer_sources(dossier) if created.positive?
+        end
       end
     rescue StandardError => e
       Rails.logger.error("[FormulaBackfill] dossier=#{dossier.id} error=#{e.class}: #{e.message}")
+      Sentry.capture_exception(e, extra: { dossier_id: dossier.id })
     end
 
     private

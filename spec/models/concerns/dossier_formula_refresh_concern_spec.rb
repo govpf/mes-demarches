@@ -177,6 +177,16 @@ describe DossierFormulaRefreshConcern do
       end
     end
 
+    it 'aboutit quand le recalcul échoue, et envoie l’erreur à Sentry' do
+      allow(FormulaPass).to receive(:new).and_raise(StandardError, 'boum')
+      allow(Rails.logger).to receive(:error)
+      expect(Sentry).to receive(:capture_exception).with(an_instance_of(StandardError), extra: { dossier_id: dossier.id })
+
+      expect { dossier.accepter!(instructeur:, motivation: 'ok') }.not_to raise_error
+      expect(dossier.reload).to be_accepte
+      expect(Rails.logger).to have_received(:error).with(/\[FormulaRefresh\] dossier=#{dossier.id} error=StandardError: boum/)
+    end
+
     it 'ne laisse pas le drapeau fuir sur un enregistrement sans rapport' do
       dossier.accepter!(instructeur:, motivation: 'ok')
       expect(dossier).not_to receive(:refresh_state_dependent_formulas)

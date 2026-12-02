@@ -227,8 +227,16 @@ describe Champs::FormuleChamp do
       expect(projete_test(double_brouillon).value).to eq('999')
     end
 
-    it 'renvoie vide pour un champ non enregistré sur un dossier terminé' do
-      expect(projete_termine(double).value).to be_nil
+    # pf: sur un dossier terminé, seul un champ ENREGISTRÉ est figé ; un champ
+    # non enregistré est calculé par la passe d'affichage (sans écriture).
+    it 'calcule un champ non enregistré sur un dossier terminé' do
+      saisir_source(dossier_termine, '5')
+      champ = projete_termine(double)
+      expect(champ).to be_new_record
+      expect(champ.value).to eq('10')
+      expect(champ.type_de_champ.champ_value(champ)).to eq('10')
+      expect(champ.type_de_champ.champ_value_for_export(champ)).to eq('10')
+      expect(Champ.where(dossier: dossier_termine, stable_id: 51)).to be_empty
     end
 
     it 'rend telle quelle une valeur posée par la passe' do
@@ -252,12 +260,21 @@ describe Champs::FormuleChamp do
       expect(Champs::FormuleChamp.new(value: '3').value).to be_nil
     end
 
-    it 'ne rend pas la valeur de l’ancien type d’un champ dont le type est devenu formule (dossier terminé)' do
-      # Ce que construit project_champ quand le champ enregistré est d'un autre
-      # type : un champ formule non enregistré portant l'ancienne valeur.
+    # Ce que construit project_champ quand le champ enregistré est d'un autre
+    # type : un champ formule non enregistré portant l'ancienne valeur.
+    it 'calcule, sans rendre la valeur de l’ancien type, un champ dont le type est devenu formule (dossier terminé)' do
+      saisir_source(dossier_termine, '5')
       projete = double.build_champ(dossier: Dossier.find(dossier_termine.id), row_id: nil, value: 'ancien texte')
       expect(projete.read_attribute(:value)).to eq('ancien texte')
-      expect(projete.value).to be_nil
+      expect(projete.value).to eq('10')
+    end
+
+    it 'ne rend pas la valeur de l’ancien type d’un champ dont le type est devenu formule (vue « version d’origine »)' do
+      d = Dossier.find(dossier_termine.id)
+      d.with_user_history_stream do
+        projete = double.build_champ(dossier: d, row_id: nil, value: 'ancien texte', stream: d.stream)
+        expect(projete.value).to be_nil
+      end
     end
 
     it 'rend vide, pas la valeur posée à la construction, pour un champ non enregistré quand la passe échoue' do
@@ -284,10 +301,11 @@ describe Champs::FormuleChamp do
       expect(Rails.logger).to have_received(:error).with(/\[FormulaPass\]/).once
     end
 
-    it 'journalise une erreur hors évaluation et rend la valeur en base' do
+    it 'journalise et envoie à Sentry une erreur hors évaluation, et rend la valeur en base' do
       enregistrer(dossier_test, double_brouillon, '999')
       allow_any_instance_of(FormulaPass).to receive(:compute_all).and_raise(KeyError, 'bloc introuvable')
       allow(Rails.logger).to receive(:error)
+      expect(Sentry).to receive(:capture_exception).with(an_instance_of(KeyError), extra: { dossier_id: dossier_test.id, champ: '51' })
 
       expect(projete_test(double_brouillon).value).to eq('999')
       expect(Rails.logger).to have_received(:error).with(/\[FormulaPass\] dossier=#{dossier_test.id} champ=51 error=KeyError: bloc introuvable/)
@@ -448,7 +466,7 @@ describe Champs::FormuleChamp do
       # DossierPreloader) a pour dossier une autre instance, sur le flux main ;
       # sa condition est évaluée sur cette instance. Les contrôleurs passent par
       # DossierPreloader, qui rattache tous les champs au dossier.
-      it 'évalue la condition sur le tampon quand le dossier est préchargé' do
+      it 'caractérisation : évalue la condition sur le tampon quand le dossier est préchargé (DossierPreloader)' do
         d = DossierPreloader.load_one(Dossier.find(dossier.id))
         expect(detail_visible(d)).to be(true)
       end

@@ -13,8 +13,8 @@ class Champs::FormuleChamp < Champ
   #     calculent et enregistrent ;
   #   - lecture : #value rend la valeur en base quand elle est figée, sinon
   #     la valeur calculée en mémoire par dossier.formula_pass (dossier de
-  #     test sur révision brouillon, champ pas encore enregistré). La
-  #     validation ne calcule rien.
+  #     test sur révision brouillon, champ pas encore enregistré, y compris
+  #     sur un dossier terminé). La validation ne calcule rien.
 
   def blank?
     value.blank? && type_de_champ.formule_expression.blank?
@@ -45,13 +45,15 @@ class Champs::FormuleChamp < Champ
   private
 
   # Valeur en base : posée par la passe, champ hors dossier ou hors révision,
-  # dossier terminé (§ 6.4), vue « version d'origine » (flux user:history, du
-  # champ ou du dossier), archive history:<horodatage>, ou champ enregistré
-  # sur une révision publiée.
+  # champ enregistré d'un dossier terminé (§ 6.4), vue « version d'origine »
+  # (flux user:history, du champ ou du dossier), archive history:<horodatage>,
+  # ou champ enregistré sur une révision publiée. Un champ non enregistré d'un
+  # dossier terminé est calculé à l'affichage, sans écriture (la tâche de
+  # rattrapage l'enregistre).
   def formula_value_frozen?
     return true if value_computed?
     return true if dossier.nil? || dossier.revision.nil?
-    return true if dossier.termine?
+    return true if dossier.termine? && persisted?
     return true if Champ::USER_HISTORY_STREAM.in?([stream, dossier.stream])
     return true if stream&.start_with?(Champ::HISTORY_STREAM)
 

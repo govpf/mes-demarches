@@ -14,6 +14,9 @@ class FormulaCalculationService
   end
 
   # Façade : calcule une formule avec une passe dédiée, sans rien enregistrer.
+  # pf: plus aucun appelant dans l'application (la lecture passe par
+  # Champs::FormuleChamp#value et Dossier#formula_pass) ; point d'entrée des
+  # specs du langage (formula_calculation_service_spec…).
   def compute_value(formule_champ)
     FormulaPass.new(@dossier).compute(formule_champ)
   end

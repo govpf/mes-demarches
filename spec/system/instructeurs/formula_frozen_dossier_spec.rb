@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
-# pf: un dossier accepté est figé (§ 6.4 du design doc de la refonte des
-# formules), sauf pour les annotations privées : l'instructeur modifie une
-# annotation, la formule privée qui en dépend suit, la formule publique reste
-# à sa valeur enregistrée.
-describe 'Formules sur un dossier accepté', js: true do
+# pf: exception au gel d'un dossier terminé (§ 6.4 du design doc de la
+# refonte des formules) : l'instructeur modifie une annotation privée d'un
+# dossier accepté, la formule privée qui en dépend est recalculée et
+# enregistrée. Ce scénario ne prouve pas le gel lui-même (aucune source
+# publique n'est modifiée) : le gel est couvert par spec/services/formula_pass_spec.rb
+# (« FormulaPass sur un dossier terminé »).
+describe 'Formules sur un dossier accepté : annotation privée modifiée', js: true do
   let!(:instructeur) { create(:instructeur) }
   let!(:procedure) do
     create(:procedure, :published, instructeurs: [instructeur],
@@ -35,7 +37,7 @@ describe 'Formules sur un dossier accepté', js: true do
     Dossier.find(created.id)
   end
 
-  scenario "l'annotation modifiée recalcule la formule privée, pas la formule publique" do
+  scenario "l'annotation privée modifiée recalcule la formule privée qui en dépend" do
     login_as instructeur.user, scope: :user
     visit instructeur_dossier_path(procedure, dossier)
     affiche_demande('Double', '10')
@@ -47,7 +49,8 @@ describe 'Formules sur un dossier accepté', js: true do
     expect(page).to have_text 'Annotations enregistrées'
 
     affiche_annotation('Bonus', '20')
-    # garde-fous : valeurs persistées en base
+    # garde-fou : valeur persistée en base. Double = 10 ci-dessous ne prouve
+    # pas le gel : sa source n'a pas changé.
     expect(en_base(bonus_tdc)).to eq('20')
     expect(en_base(double_tdc)).to eq('10')
 

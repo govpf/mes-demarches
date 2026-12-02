@@ -19,6 +19,7 @@ describe FormulaPass do
       ],
       types_de_champ_private: [
         { type: :formule, libelle: 'Annot' },
+        { type: :formule, libelle: 'Agrégat privé' },
       ])
   end
   let(:revision) { procedure.active_revision }
@@ -36,6 +37,7 @@ describe FormulaPass do
   let(:constante) { tdc('Constante') }
   let(:annot) { tdc('Annot') }
   let(:nb) { tdc('Nb') }
+  let(:agregat_prive) { tdc('Agrégat privé') }
 
   let(:row_ids) { [] }
   let(:row_1) { row_ids.first }
@@ -51,6 +53,7 @@ describe FormulaPass do
     set_expression(constante, '100')
     set_expression(annot, "#{ref('Total')} + #{ref('Constante')}")
     set_expression(nb, "NB(#{ref('Lignes')})")
+    set_expression(agregat_prive, "SOMME({tdc#{bloc.stable_id}/sub_#{net.stable_id}})")
 
     created = create(:dossier, procedure:)
     created.repetition_row_ids(bloc).each { created.repetition_remove_row(bloc, _1, updated_by: 'test') }
@@ -156,6 +159,13 @@ describe FormulaPass do
     end
   end
 
+  describe FormulaPass::Scope do
+    it 'refuse written_at hors du rattrapage' do
+      expect { FormulaPass::Scope.new(reason: :all, written_at: Time.zone.now) }.to raise_error(ArgumentError)
+      expect { FormulaPass::Scope.new(reason: :backfill, written_at: Time.zone.now) }.not_to raise_error
+    end
+  end
+
   describe '#stale?' do
     it 'est fausse tant que le dossier ne change pas' do
       expect(described_class.new(dossier).stale?).to be(false)
@@ -228,6 +238,14 @@ describe FormulaPass do
       expect(Champ.where(dossier:, stable_id: [montant, net].map(&:stable_id)).count).to eq(4)
     end
 
+    it 'annotation privée qui agrège un bloc public' do
+      dossier.compute_formulas_in_order
+      expect(en_base(agregat_prive)).to eq('182') # 61 + 121
+      set_value(prix, row_1, 50)
+      dossier.refresh_formulas_after(champ(prix, row_1))
+      expect(en_base(agregat_prive)).to eq('422') # 301 + 121
+    end
+
     it 'ne réécrit pas une valeur inchangée' do
       dossier.compute_formulas_in_order
       expect { dossier.compute_formulas_in_order }.not_to change { Champ.where(dossier:).maximum(:updated_at) }
@@ -279,7 +297,8 @@ describe FormulaPass do
   end
 end
 
-# pf: un dossier terminé est figé (§ 6.4 du design doc de la refonte des formules).
+# pf: écriture sur un dossier terminé : ses formules enregistrées sont figées
+# (§ 6.4 du design doc de la refonte des formules), règle FormulaPass.frozen?.
 describe FormulaPass, 'sur un dossier terminé' do
   let(:procedure) do
     create(:procedure, :published,
@@ -385,6 +404,14 @@ describe FormulaPass, 'sur un dossier terminé' do
       autre.accepter!(instructeur: create(:instructeur), motivation: 'ok')
     end
     expect(en_base(delai, de: autre)).to eq('2030')
+  end
+
+  it 'ne construit pas de passe pour une source publique modifiée' do
+    en_base_source(source, 50)
+    rechargé = recharger
+    champ = rechargé.champ_for_update(source, row_id: nil, updated_by: 'test')
+    expect(FormulaPass).not_to receive(:new)
+    rechargé.refresh_formulas_after(champ)
   end
 
   it 'calcule lors d’un rebase forcé' do
