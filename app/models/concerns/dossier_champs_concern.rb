@@ -376,19 +376,7 @@ module DossierChampsConcern
     reset_champs_cache
     @stream = Champ::MAIN_STREAM
 
-    # pf: Recalcul des formules privées après merge. Pendant que le dossier
-    # était sur un buffer, refresh_formulas_after a explicitement skippé
-    # les formules privées (cf. check_valid_stream_on_write? qui interdit
-    # l'écriture privée hors main). Maintenant que les sources promues sont
-    # sur main et que @stream est aligné, on peut les recalculer.
-    #
-    # On cible uniquement les formules privées : les formules publiques ont
-    # été calculées en cascade pendant que le dossier était en buffer, puis
-    # promues à main par l'update_all ci-dessus.
-    private_formula_stable_ids = revision.types_de_champ_private
-      .filter(&:formule?)
-      .map(&:stable_id)
-    compute_formulas_in_order(only: private_formula_stable_ids) if private_formula_stable_ids.any?
+    recompute_private_formulas # pf: annotations privées recalculées une fois les sources promues sur main
   end
 
   def with_stream(stream)

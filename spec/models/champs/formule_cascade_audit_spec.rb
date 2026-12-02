@@ -354,9 +354,10 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
   # ----------------------------------------------------------------------
   # pf: Total = SOMME({Lignes/Montant TTC}) où Montant TTC = Prix HT × 2 (formule
   # par ligne). Vérifie que modifier UNE source recalcule la formule-ligne PUIS
-  # l'agrégat, SANS corrompre les autres lignes. Non-régression de la fuite
-  # value_overrides (keyé stable_id, row-aveugle) : l'override d'une ligne ne
-  # doit pas s'appliquer aux autres lignes lors du recalcul des formules-ligne.
+  # l'agrégat, SANS corrompre les autres lignes. Non-régression d'une ancienne
+  # fuite (valeurs calculées keyées par stable_id seul, aveugles à la ligne) :
+  # la valeur d'une ligne ne doit pas s'appliquer aux autres lignes. La passe
+  # garde ses valeurs par (stable_id, row_id).
   describe 'agrégat d\'une formule-ligne (valeurs par ligne distinctes)' do
     let(:procedure) do
       create(:procedure, :published, types_de_champ_public: [
@@ -402,9 +403,9 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
   end
 
   # pf: formule-ligne qui lit une formule RACINE (ex. taux calculé hors bloc,
-  # appliqué à chaque ligne), puis agrégat hors bloc. La formule racine est
-  # persistée, la formule-ligne non : la cascade depuis la source de la formule
-  # racine doit aller jusqu'à l'agrégat.
+  # appliqué à chaque ligne), puis agrégat hors bloc. La cascade depuis la
+  # source de la formule racine doit aller jusqu'à l'agrégat, en passant par
+  # la formule-ligne de chaque ligne.
   describe 'formule-ligne qui lit une formule racine' do
     let(:procedure) do
       create(:procedure, :published, types_de_champ_public: [
@@ -511,11 +512,12 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
     end
   end
 
-  # pf: la cascade injecte `champ.value` brut dans seed_overrides, ce qui
-  # court-circuite le parsing de la colonne :enums — le binding reçoit la
-  # sérialisation JSON `'["Bus"]'` et non un Array. Sans reparsing, CONTIENT
-  # renvoyait false alors que l'option venait d'être cochée (bug détecté par
-  # spec/system/users/formula_multiple_choice_spec.rb).
+  # pf: non-régression — l'ancienne cascade injectait `champ.value` brut comme
+  # valeur de la source, ce qui court-circuitait le parsing de la colonne
+  # :enums — le binding recevait la sérialisation JSON `'["Bus"]'` et non un
+  # Array. Sans reparsing, CONTIENT renvoyait false alors que l'option venait
+  # d'être cochée (bug détecté par spec/system/users/formula_multiple_choice_spec.rb).
+  # La passe lit la source par sa colonne.
   describe 'CONTIENT sur un champ à choix multiple' do
     let(:procedure) do
       create(:procedure, :published, types_de_champ_public: [
@@ -526,7 +528,7 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
     # pf: dossier non peuplé — :with_populated_champs charge et met en cache
     # revision.types_de_champ à la création, donc avec des formule_deps stale
     # (l'expression est posée juste après par le before). Le champ formule est
-    # créé par la cascade elle-même (create_missing).
+    # créé par la cascade elle-même (enregistrement par la passe).
     let(:dossier) { create(:dossier, procedure: procedure) }
     let(:moyens_tdc) { procedure.active_revision.types_de_champ.find { _1.libelle == 'Moyens' } }
     let(:mode_tdc) { procedure.active_revision.types_de_champ.find { _1.libelle == 'Mode' } }

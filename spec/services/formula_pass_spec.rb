@@ -15,6 +15,7 @@ describe FormulaPass do
         },
         { type: :formule, libelle: 'Total' },
         { type: :formule, libelle: 'Constante' },
+        { type: :formule, libelle: 'Nb' },
       ],
       types_de_champ_private: [
         { type: :formule, libelle: 'Annot' },
@@ -34,6 +35,7 @@ describe FormulaPass do
   let(:total) { tdc('Total') }
   let(:constante) { tdc('Constante') }
   let(:annot) { tdc('Annot') }
+  let(:nb) { tdc('Nb') }
 
   let(:row_ids) { [] }
   let(:row_1) { row_ids.first }
@@ -48,6 +50,7 @@ describe FormulaPass do
     set_expression(total, "SOMME({tdc#{bloc.stable_id}/sub_#{net.stable_id}})")
     set_expression(constante, '100')
     set_expression(annot, "#{ref('Total')} + #{ref('Constante')}")
+    set_expression(nb, "NB(#{ref('Lignes')})")
 
     created = create(:dossier, procedure:)
     created.repetition_row_ids(bloc).each { created.repetition_remove_row(bloc, _1, updated_by: 'test') }
@@ -168,6 +171,98 @@ describe FormulaPass do
       pass = described_class.new(dossier)
       allow(dossier).to receive(:stream).and_return(Champ::USER_BUFFER_STREAM)
       expect(pass.stale?).to be(true)
+    end
+  end
+
+  # pf: points d'entrée du dossier (DossierFormulaRefreshConcern) : chaque
+  # recalcul passe par FormulaPass#run, qui enregistre les formules du
+  # périmètre, formules-ligne comprises.
+  describe 'enregistrement par les points d’entrée du dossier' do
+    # pf: dossier créé d'abord (ses lignes alimentent row_1 / row_2).
+    before { dossier }
+
+    def en_base_champ(type_de_champ, row_id = nil, stream: Champ::MAIN_STREAM)
+      Champ.find_by(dossier_id: dossier.id, stable_id: type_de_champ.stable_id, row_id:, stream:)
+    end
+
+    def en_base(type_de_champ, row_id = nil) = en_base_champ(type_de_champ, row_id)&.read_attribute(:value)
+
+    def valeur(type_de_champ, row_id = nil, stream:)
+      en_base_champ(type_de_champ, row_id, stream:)&.read_attribute(:value)
+    end
+
+    def set_value(type_de_champ, row_id, value) = remplir(dossier, type_de_champ, row_id, value.to_s)
+
+    def champ(type_de_champ, row_id = nil) = dossier.champ_for_update(type_de_champ, row_id:, updated_by: 'test')
+
+    it 'enregistre les formules-ligne après la saisie d’un sous-champ' do
+      set_value(prix, row_1, 50)
+      dossier.refresh_formulas_after(champ(prix, row_1))
+      expect(en_base(montant, row_1)).to eq('300')
+      expect(en_base(net, row_1)).to eq('301')
+      expect(en_base(total)).to eq('422') # 301 + 121
+      expect(en_base(annot)).to eq('522')
+    end
+
+    it 'crée les formules de la nouvelle ligne à l’ajout' do
+      row_3 = dossier.repetition_add_row(bloc, updated_by: 'test')
+      expect(en_base(montant, row_3)).to eq('0')
+      expect(en_base(net, row_3)).to eq('1')
+      expect(en_base(total)).to eq('183')
+    end
+
+    it 'recalcule l’agrégat à la suppression d’une ligne sans créer de champ pour elle' do # focus 3
+      dossier.compute_formulas_in_order
+      expect { dossier.repetition_remove_row(bloc, row_2, updated_by: 'test') }
+        .not_to change { Champ.where(row_id: row_2).count }
+      expect(en_base(total)).to eq('61')
+    end
+
+    it 'compte zéro ligne sur un bloc vidé' do # focus 3
+      [row_1, row_2].each { dossier.repetition_remove_row(bloc, _1, updated_by: 'test') }
+      expect(en_base(nb)).to eq('0')
+    end
+
+    it 'crée toutes les formules, formules-ligne comprises, au calcul initial' do
+      dossier.compute_initial_formulas
+      expect(Champ.where(dossier:, stable_id: [montant, net].map(&:stable_id)).count).to eq(4)
+    end
+
+    it 'ne réécrit pas une valeur inchangée' do
+      dossier.compute_formulas_in_order
+      expect { dossier.compute_formulas_in_order }.not_to change { Champ.where(dossier:).maximum(:updated_at) }
+    end
+
+    it 'ne modifie pas updated_at pour un recalcul d’horloge' do
+      set_expression(annot, 'ANNEE(AUJOURDHUI())')
+      travel_to(Time.zone.local(2026, 6, 15)) { recharger.compute_formulas_in_order }
+      avant = en_base_champ(annot).updated_at
+      travel_to(Time.zone.local(2027, 1, 2)) { recharger.refresh_clock_dependent_formulas(scope: :all) }
+      expect(en_base(annot)).to eq('2027')
+      expect(en_base_champ(annot).updated_at).to eq(avant)
+    end
+
+    # pf: les annotations privées ne s'écrivent que sur le flux principal.
+    context 'dossier en construction, source sur le tampon usager' do # focus 4
+      let(:dossier) do
+        brouillon = super()
+        brouillon.update_columns(state: 'en_construction', depose_at: Time.zone.now, en_construction_at: Time.zone.now)
+        Dossier.find(brouillon.id).tap(&:compute_formulas_in_order)
+      end
+
+      let(:coef_sur_tampon) do
+        dossier.with_update_stream(dossier.user) { champ(coef) }.tap { _1.update!(value: '4') }
+      end
+
+      it 'écrit les formules publiques sur le tampon, aucune annotation, puis recalcule les annotations à la fusion' do
+        expect(en_base(annot)).to eq('282')
+        dossier.refresh_formulas_after(coef_sur_tampon) # Coef : 3 → 4
+        expect(coef_sur_tampon.stream).to eq(Champ::USER_BUFFER_STREAM)
+        expect(valeur(taux, stream: Champ::USER_BUFFER_STREAM)).to eq('8')
+        expect(Champ.where(dossier:, stable_id: annot.stable_id, stream: Champ::USER_BUFFER_STREAM)).to be_empty
+        dossier.merge_user_buffer_stream!
+        expect(en_base(annot)).to eq('342') # Total = (10 × 8 + 1) + (20 × 8 + 1) = 242 ; Annot = 242 + 100
+      end
     end
   end
 

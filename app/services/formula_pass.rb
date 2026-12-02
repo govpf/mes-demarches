@@ -9,7 +9,28 @@
 # Elle capture à sa construction la révision, le graphe, un résolveur de
 # colonnes et les champs du dossier (tampon prioritaire sur le flux principal) :
 # si le dossier change de flux ou vide son cache de champs, elle est périmée.
+#
+# #run(scope) calcule les formules d'un périmètre dans l'ordre du graphe et
+# enregistre chaque résultat (seule écriture : #store).
 class FormulaPass
+  SCOPE_REASONS = [:initial, :all, :targeted, :source, :rebase, :clock, :state, :identite, :backfill].freeze
+  # Recalculs de fond : updated_at inchangé, une erreur est journalisée et la
+  # passe continue.
+  SILENT_REASONS = [:clock, :state].freeze
+
+  # Périmètre d'une passe.
+  # - reason : pourquoi on calcule (SCOPE_REASONS) ;
+  # - stable_ids : nil (toutes les formules) ou liste de formules ;
+  # - row_id : nil (toutes les lignes vivantes) ou la ligne de la source ;
+  # - source_private : la source modifiée est une annotation privée.
+  Scope = Data.define(:reason, :stable_ids, :row_id, :source_private) do
+    def initialize(reason:, stable_ids: nil, row_id: nil, source_private: false)
+      raise ArgumentError, "raison de recalcul inconnue : #{reason.inspect}" unless SCOPE_REASONS.include?(reason)
+
+      super
+    end
+  end
+
   def initialize(dossier)
     @dossier = dossier
     @revision = dossier.revision
@@ -20,6 +41,27 @@ class FormulaPass
     @champs_by_public_id = @champs_on_stream.index_by(&:public_id)
     @values = {}
     @in_progress = Set.new
+  end
+
+  # Calcule les formules du périmètre dans l'ordre du graphe (une formule-ligne :
+  # une fois par ligne vivante, ou la seule ligne scope.row_id) et enregistre
+  # chaque résultat. Rien sur le flux en lecture seule user:history ; une
+  # formule privée hors du flux principal est sautée (ni calculée, ni écrite).
+  def run(scope)
+    return self if @stream == Champ::USER_HISTORY_STREAM
+
+    wanted = scope.stable_ids&.to_set
+    @graph.formula_stable_ids.each do |stable_id|
+      next if wanted && !wanted.include?(stable_id)
+
+      node = @graph.node(stable_id)
+      next if node.type_de_champ.private? && @stream != Champ::MAIN_STREAM
+
+      row_ids_in_scope(node, scope.row_id).each do |row_id|
+        compute_and_store(node.type_de_champ, row_id, scope.reason)
+      end
+    end
+    self
   end
 
   # Valeur au format enregistré de la formule pour formule_champ.row_id.
@@ -74,6 +116,52 @@ class FormulaPass
   # pf: seule lecture du privé upstream ; rend les champs de la révision
   # courante, tampon prioritaire sur le flux principal.
   def champs_on_stream = @dossier.send(:champs_on_stream)
+
+  # pf: seule écriture du privé upstream ; création d'un champ formule absent
+  # du flux courant (écriture système, cf. décision 3 du plan).
+  def create_champ(type_de_champ, row_id)
+    champ = Dossier.no_touching do
+      @dossier.send(:champ_upsert_by!, type_de_champ, row_id, system_write: true)
+    end
+    # champ_upsert_by! vide le cache de champs du dossier : la passe garde ses
+    # propres index à jour pour le champ créé, sans se reconstruire.
+    stored_champs[champ.public_id] = champ
+    @champs_by_public_id[champ.public_id] = champ
+  end
+
+  # Ligne(s) à calculer pour une formule : [nil] hors bloc ; sinon la ligne
+  # de la source si elle appartient à ce bloc, toutes les lignes vivantes sinon.
+  def row_ids_in_scope(node, row_id)
+    return [nil] unless node.level == :row
+
+    rows = read_rows(bloc_type_de_champ(node))
+    row_id && rows.include?(row_id) ? [row_id] : rows
+  end
+
+  def compute_and_store(type_de_champ, row_id, reason)
+    key = [type_de_champ.stable_id, row_id]
+    value = @values.key?(key) ? @values[key] : evaluate_at(type_de_champ, row_id)
+    store(type_de_champ, row_id, value, touch: !SILENT_REASONS.include?(reason))
+  rescue StandardError => e
+    raise unless SILENT_REASONS.include?(reason)
+
+    Rails.logger.error("[FormulaRefresh] dossier=#{@dossier.id} champ=#{type_de_champ.public_id(row_id)} error=#{e.class}: #{e.message}")
+  end
+
+  # Enregistrement d'une valeur : écrit seulement si elle diffère de la valeur
+  # en base ; crée le champ s'il manque sur le flux courant.
+  def store(type_de_champ, row_id, value, touch:)
+    champ = stored_champs[type_de_champ.public_id(row_id)] || create_champ(type_de_champ, row_id)
+    return if champ.read_attribute(:value) == value
+
+    champ.update_columns(touch ? { value:, updated_at: Time.zone.now } : { value: })
+  end
+
+  # Champs enregistrés sur le flux courant seulement (pas de repli sur le
+  # flux principal depuis un tampon, contrairement à l'index de lecture).
+  def stored_champs
+    @stored_champs ||= @dossier.champs.filter { _1.stream == @stream }.index_by(&:public_id)
+  end
 
   def compute_all
     return if @all_computed

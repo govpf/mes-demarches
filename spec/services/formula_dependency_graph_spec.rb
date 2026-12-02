@@ -145,6 +145,31 @@ describe FormulaDependencyGraph do
     expect(graph.formula_stable_ids.index(ligne_lp.stable_id)).to be > graph.formula_stable_ids.index(formule_t.stable_id)
   end
 
+  it 'rend les formules-ligne d’un bloc dans l’ordre de calcul' do
+    expect(graph.row_formula_stable_ids(bloc_b.stable_id)).to eq(ids(ligne_l))
+    expect(graph.row_formula_stable_ids(tdcs.fetch('BP').stable_id)).to eq(ids(ligne_lp))
+    expect(graph.row_formula_stable_ids(champ_a.stable_id)).to eq([])
+  end
+
+  it 'rend les formules-ligne d’un bloc à plusieurs formules dans l’ordre des positions' do
+    procedure = create(:procedure, :published, types_de_champ_public: [
+      {
+        type: :repetition, libelle: 'Bloc', children: [
+          { type: :formule, libelle: 'Premiere' },
+          { type: :integer_number, libelle: 'Nombre' },
+          { type: :formule, libelle: 'Seconde' },
+        ],
+      },
+    ])
+    by_libelle = procedure.active_revision.types_de_champ.index_by(&:libelle)
+    expect(procedure.active_revision.formula_graph.row_formula_stable_ids(by_libelle.fetch('Bloc').stable_id))
+      .to eq([by_libelle.fetch('Premiere').stable_id, by_libelle.fetch('Seconde').stable_id])
+  end
+
+  it 'rend les formules privées, formules-ligne de bloc privé comprises' do
+    expect(graph.private_formula_stable_ids).to eq(ids(formule_g, ligne_lp))
+  end
+
   it "ne mémoïse pas le graphe : deux appels rendent deux objets distincts" do
     published = procedure.active_revision
     expect(published.formula_graph).not_to equal(published.formula_graph)

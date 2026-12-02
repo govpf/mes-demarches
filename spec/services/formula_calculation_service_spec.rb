@@ -1155,6 +1155,13 @@ describe FormulaCalculationService do
     let(:formule_champ) { dossier.project_champs_public.find { _1.stable_id == formule_tdc.stable_id } }
     let(:service) { described_class.new(dossier) }
 
+    # pf: retire les formules-ligne enregistrées (ajout de ligne) pour simuler un
+    # dossier antérieur à leur enregistrement.
+    def retirer_formules_ligne
+      Champ.where(dossier_id: dossier.id, type: 'Champs::FormuleChamp').where.not(row_id: nil).delete_all
+      dossier.reload
+    end
+
     def add_row_with_prix_ht(value)
       row_id = dossier.repetition_add_row(bloc_tdc, updated_by: 'test')
       if value
@@ -1382,13 +1389,14 @@ describe FormulaCalculationService do
         total_tdc.update!(formule_expression: "SOMME({tdc#{bloc_tdc.stable_id}/sub_#{ligne_formule_tdc.stable_id}})")
       end
 
-      # pf: on NE crée PAS le champ formule-ligne (Montant TTC) : c'est le cas
-      # réel — la cascade ne persiste pas les champs formule enfants d'un bloc
-      # (return [] if tdc.child?), et en preview ils n'existent que matérialisés.
-      # L'agrégat doit donc recalculer la formule-ligne à la volée par ligne.
+      # pf: le champ formule-ligne (Montant TTC) n'est pas enregistré : cas d'un
+      # dossier antérieur à l'enregistrement des formules-ligne (l'ajout de ligne
+      # les crée désormais, on les retire). L'agrégat doit donc recalculer la
+      # formule-ligne à la volée par ligne.
       def add_row_with_prix(prix)
         row_id = dossier.repetition_add_row(bloc_tdc, updated_by: 'test')
         dossier.champ_for_update(prix_ht_tdc, row_id:, updated_by: 'test').update!(value: prix.to_s)
+        retirer_formules_ligne
         row_id
       end
 
@@ -1401,7 +1409,8 @@ describe FormulaCalculationService do
 
     # pf: formule-ligne qui référence une AUTRE formule-ligne de la même ligne
     # (ex. Montant réel = MIN(Montant théorique, Plafond), dossier 690725).
-    # Aucune des deux n'est persistée (return [] if tdc.child?) : la formule aval
+    # Aucune des deux n'est enregistrée (dossier antérieur à l'enregistrement
+    # des formules-ligne, cf. retirer_formules_ligne) : la formule aval
     # doit recalculer la formule amont à la volée pour sa ligne, sinon elle lit
     # nil → 0 et l'agrégat hors bloc vaut 0 aussi.
     context 'formule-ligne chaînée sur une autre formule-ligne' do
@@ -1435,6 +1444,7 @@ describe FormulaCalculationService do
       def add_row_with_surface(surface)
         row_id = dossier.repetition_add_row(bloc_tdc, updated_by: 'test')
         dossier.champ_for_update(surface_tdc, row_id:, updated_by: 'test').update!(value: surface.to_s)
+        retirer_formules_ligne
         row_id
       end
 

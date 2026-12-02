@@ -51,6 +51,16 @@ class FormulaDependencyGraph
 
   def edges(stable_id) = @edges.fetch(stable_id, [])
 
+  # Formules-ligne du bloc `bloc_stable_id`, dans l'ordre de calcul.
+  def row_formula_stable_ids(bloc_stable_id)
+    @nodes.values.filter_map { _1.stable_id if _1.bloc_stable_id == bloc_stable_id }
+  end
+
+  # Formules privées : annotations racine et formules-ligne des blocs privés.
+  def private_formula_stable_ids
+    @nodes.values.filter_map { _1.stable_id if _1.type_de_champ.private? }
+  end
+
   # Formules à recalculer quand les sources changent, dans l'ordre de calcul.
   # Un sous-champ fait suivre son bloc parent (les agrégats dépendent du bloc),
   # et une formule-ligne atteinte fait de même.
