@@ -7,10 +7,13 @@ class Referentiels::ReferentielPrefillComponent < Referentiels::MappingFormBase
 
   delegate :draft_revision, to: :procedure
 
+  # pf: cibles de localisation PF — colonne texte (libellé, nom de commune) ou entière (code postal)
+  POLYNESIE_TYPES = %w[commune_de_polynesie code_postal_de_polynesie].freeze
+
   MAPPING_TYPE_TO_TYPE_DE_CHAMP = {
-    Referentiels::MappingFormComponent::TYPES[:string] => %w[text textarea engagement_juridique dossier_link email phone iban siret drop_down_list formatted referentiel],
+    Referentiels::MappingFormComponent::TYPES[:string] => %w[text textarea engagement_juridique dossier_link email phone iban siret drop_down_list formatted referentiel] + POLYNESIE_TYPES,
     Referentiels::MappingFormComponent::TYPES[:decimal_number] => %w[decimal_number],
-    Referentiels::MappingFormComponent::TYPES[:integer_number] => %w[integer_number referentiel],
+    Referentiels::MappingFormComponent::TYPES[:integer_number] => %w[integer_number referentiel] + POLYNESIE_TYPES,
     Referentiels::MappingFormComponent::TYPES[:boolean] => %w[checkbox yes_no],
     Referentiels::MappingFormComponent::TYPES[:date] => %w[date],
     Referentiels::MappingFormComponent::TYPES[:datetime] => %w[datetime],
