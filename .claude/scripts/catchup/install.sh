@@ -37,6 +37,9 @@ cd "$CATCHUP_CLONE"
 git remote get-url upstream >/dev/null 2>&1 || git remote add upstream "$CATCHUP_UPSTREAM_URL"
 git fetch --quiet --tags origin
 git fetch --quiet --tags upstream
+# Indispensable aux tests d'ascendance sur ~1500 tags (planificateur, lanceur)
+git config fetch.writeCommitGraph true
+git commit-graph write --reachable
 
 etape "3. Envoi neutralisé vers upstream, limité à catchup/* vers origin"
 git remote set-url --push upstream no_push
