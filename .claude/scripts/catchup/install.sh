@@ -48,8 +48,10 @@ else
 fi
 cd "$CATCHUP_CLONE"
 git remote get-url upstream >/dev/null 2>&1 || git remote add upstream "$CATCHUP_UPSTREAM_URL"
-git fetch --quiet --tags origin
-git fetch --quiet --tags upstream
+# Mêmes références que le lanceur : branche principale et tags de release seulement (un tag
+# annexe déplacé par upstream ferait échouer un « fetch --tags »).
+git fetch --quiet --prune --no-tags origin
+git fetch --quiet --no-tags upstream "+refs/heads/main:refs/remotes/upstream/main" "refs/tags/20*:refs/tags/20*"
 # Indispensable aux tests d'ascendance sur ~1500 tags (planificateur, lanceur)
 git config fetch.writeCommitGraph true
 git commit-graph write --reachable

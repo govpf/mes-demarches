@@ -63,7 +63,11 @@ ancien_sha="$(champ_etat devpf_sha)" || echec "état illisible, clone laissé in
 
 # --- 3. Mise à jour des références (aucun effet sur l'arbre de travail du clone)
 cd "$CATCHUP_CLONE" || echec "clone $CATCHUP_CLONE introuvable (lancer install.sh)."
-if ! { git fetch --quiet --tags --prune origin && git fetch --quiet --tags upstream; }; then
+# On ne récupère d'upstream que la branche principale et les tags de release (AAAA-MM-JJ-NN).
+# « --tags » rapatrie aussi les tags annexes, qu'upstream déplace parfois (SIGN_VERIFIED, le
+# 2026-12-02) : git refuse alors d'écraser le tag local et tout le fetch sort en erreur.
+if ! { git fetch --quiet --prune --no-tags origin \
+    && git fetch --quiet --no-tags upstream "+refs/heads/main:refs/remotes/upstream/main" "refs/tags/20*:refs/tags/20*"; }; then
   echec "fetch impossible (réseau ?). Nouvelle tentative au prochain créneau."
 fi
 # Sans commit-graph, chaque test d'ascendance du planificateur coûte ~0,2 s (×1500 tags).
