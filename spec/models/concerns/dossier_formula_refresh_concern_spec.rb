@@ -238,7 +238,30 @@ describe DossierFormulaRefreshConcern do
     end
   end
 
-  # pf: une formule en aval sans champ en base n'est pas écrite (pas d'erreur journalisée).
+  # pf: source sur un tampon et aval entièrement privé : aucune passe construite.
+  describe 'source sur un tampon, aval entièrement privé' do
+    let(:procedure) {
+      create(:procedure, :published,
+        types_de_champ_public: [{ type: :integer_number, libelle: 'Source' }],
+        types_de_champ_private: [{ type: :formule, libelle: 'Privée' }])
+    }
+    let(:source_tdc) { revision.types_de_champ.find { _1.libelle == 'Source' } }
+    let(:privee_tdc) { revision.types_de_champ.find { _1.libelle == 'Privée' } }
+
+    before do
+      set_expression(privee_tdc, '{Source} * 2')
+      dossier.update_columns(state: 'en_construction', depose_at: Time.zone.now, en_construction_at: Time.zone.now)
+    end
+
+    it 'ne construit pas de passe' do
+      champ = fresh_dossier.then { |d| d.with_update_stream(d.user) { d.champ_for_update(source_tdc, row_id: nil, updated_by: 'test') } }
+      expect(champ.stream).to eq(Champ::USER_BUFFER_STREAM)
+      expect(FormulaPass).not_to receive(:new)
+      fresh_dossier.refresh_formulas_after(champ)
+    end
+  end
+
+  # pf: une formule en aval sans champ en base est créée par la passe (pas d'erreur journalisée).
   describe 'aval non enregistré' do
     let(:procedure) {
       create(:procedure, :published, types_de_champ_private: [
@@ -256,11 +279,12 @@ describe DossierFormulaRefreshConcern do
       Champ.where(dossier_id: dossier.id, stable_id: b_tdc.stable_id).delete_all
     end
 
-    it 'ne journalise aucune erreur [FormulaRefresh]' do
+    it 'crée la formule aval manquante sans journaliser d’erreur [FormulaRefresh]' do
       expect(fresh_dossier.champs.find { _1.stable_id == b_tdc.stable_id }).to be_nil
       allow(Rails.logger).to receive(:error).and_call_original
       fresh_dossier.refresh_clock_dependent_formulas(scope: :private_only)
       expect(Rails.logger).not_to have_received(:error).with(/\[FormulaRefresh\]/)
+      expect(value_of(b_tdc)).to eq((Time.zone.today.year + 1).to_s)
     end
   end
 

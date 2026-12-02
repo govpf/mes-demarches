@@ -278,3 +278,116 @@ describe FormulaPass do
     expect(porteurs).to all(satisfy(&:value_computed?))
   end
 end
+
+# pf: un dossier terminé est figé (§ 6.4 du design doc de la refonte des formules).
+describe FormulaPass, 'sur un dossier terminé' do
+  let(:procedure) do
+    create(:procedure, :published,
+      types_de_champ_public: [
+        { type: :integer_number, libelle: 'Source' },
+        { type: :formule, libelle: 'Double' },
+      ],
+      types_de_champ_private: [
+        { type: :integer_number, libelle: 'Note' },
+        { type: :formule, libelle: 'Bonus' },
+        { type: :formule, libelle: 'Délai' },
+        { type: :formule, libelle: 'Année' },
+      ])
+  end
+  let(:revision) { procedure.active_revision }
+
+  def tdc(libelle) = revision.types_de_champ.find { _1.libelle == libelle }
+
+  let(:source) { tdc('Source') }
+  let(:note) { tdc('Note') }
+  let(:double) { tdc('Double') }
+  let(:bonus) { tdc('Bonus') }
+  let(:delai) { tdc('Délai') }
+  let(:annee) { tdc('Année') }
+
+  def set_expression(type_de_champ, expression)
+    expr, _ = FormulaExpressionService.convert_to_stable_ids(expression, revision)
+    type_de_champ.update!(formule_expression: expr)
+  end
+
+  def remplir(target, type_de_champ, value)
+    target.champ_for_update(type_de_champ, row_id: nil, updated_by: 'test').update!(value: value.to_s)
+  end
+
+  # pf: expressions posées avant la création du dossier ; formules enregistrées
+  # par un rebase (la passe :all ignore un dossier terminé).
+  let(:dossier) do
+    set_expression(double, '{Source} * 2')
+    set_expression(bonus, '{Note} + {Double}')
+    set_expression(delai, 'ANNEE({dossier_processed_at})')
+    set_expression(annee, 'ANNEE(AUJOURDHUI())')
+    created = create(:dossier, :accepte, procedure:)
+    remplir(created, source, 5)
+    remplir(created, note, 1)
+    created.compute_formulas_in_order(system_write: true)
+    Dossier.find(created.id)
+  end
+
+  def recharger = Dossier.find(dossier.id)
+
+  def en_base(type_de_champ, de: dossier)
+    Champ.find_by(dossier_id: de.id, stable_id: type_de_champ.stable_id, row_id: nil, stream: Champ::MAIN_STREAM)&.read_attribute(:value)
+  end
+
+  def en_base_source(type_de_champ, value)
+    Champ.where(dossier_id: dossier.id, stable_id: type_de_champ.stable_id).update_all(value: value.to_s)
+  end
+
+  before { dossier }
+
+  it 'part de formules enregistrées' do
+    expect(en_base(double)).to eq('10')
+    expect(en_base(bonus)).to eq('11')
+  end
+
+  it 'recalcule les formules qui dépendent d’une annotation privée modifiée' do
+    en_base_source(note, 10)
+    recharger.then { _1.refresh_formulas_after(_1.champ_for_update(note, row_id: nil, updated_by: 'test')) }
+    expect(en_base(bonus)).to eq('20')
+  end
+
+  it 'ignore la modification d’un champ public' do
+    en_base_source(source, 50)
+    recharger.then { _1.refresh_formulas_after(_1.champ_for_update(source, row_id: nil, updated_by: 'test')) }
+    expect(en_base(double)).to eq('10')
+  end
+
+  it 'ignore un recalcul global (retour API Entreprise)' do
+    en_base_source(source, 50)
+    recharger.compute_formulas_in_order
+    expect(en_base(double)).to eq('10')
+  end
+
+  it 'ignore l’horloge et l’identité' do
+    expect {
+      travel_to(Time.zone.local(2031, 1, 2)) do
+        recharger.refresh_clock_dependent_formulas(scope: :all)
+        recharger.refresh_formulas_with_identite_dependents
+      end
+    }.not_to change { Champ.where(dossier_id: dossier.id).pluck(:value).sort }
+  end
+
+  it 'calcule encore à la transition d’état' do
+    autre = create(:dossier, :with_entreprise, :en_instruction, procedure:)
+    autre.compute_formulas_in_order
+    travel_to(Time.zone.local(2030, 3, 1)) do
+      autre.accepter!(instructeur: create(:instructeur), motivation: 'ok')
+      # pf: le dossier est déjà terminé quand le recalcul d'état s'exécute. Appel
+      # explicite : l'after_commit ne voit pas le changement de processed_at
+      # (la dernière sauvegarde de la transition ne le modifie pas).
+      autre.refresh_state_dependent_formulas
+    end
+    expect(en_base(delai, de: autre)).to eq('2030')
+  end
+
+  it 'calcule lors d’un rebase forcé' do
+    en_base_source(source, 50)
+    recharger.compute_formulas_in_order(system_write: true)
+    expect(en_base(double)).to eq('100')
+  end
+end

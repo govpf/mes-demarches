@@ -49,6 +49,7 @@ class FormulaPass
   # formule privée hors du flux principal est sautée (ni calculée, ni écrite).
   def run(scope)
     return self if @stream == Champ::USER_HISTORY_STREAM
+    return self if frozen_for?(scope)
 
     wanted = scope.stable_ids&.to_set
     @graph.formula_stable_ids.each do |stable_id|
@@ -112,6 +113,19 @@ class FormulaPass
   end
 
   private
+
+  # pf: un dossier terminé est figé (§ 6.4 du design doc
+  # 2026-11-27-formule-refonte-graphe-et-passe-design.md). Exceptions : la
+  # transition d'état (dernière écriture avant le gel), le rebase manuel et la
+  # tâche de rattrapage, et la modification d'une annotation privée.
+  FROZEN_EXCEPTIONS = [:state, :rebase, :backfill].freeze
+
+  def frozen_for?(scope)
+    return false unless @dossier.termine?
+    return false if FROZEN_EXCEPTIONS.include?(scope.reason)
+
+    !(scope.reason == :source && scope.source_private)
+  end
 
   # pf: seule lecture du privé upstream ; rend les champs de la révision
   # courante, tampon prioritaire sur le flux principal.

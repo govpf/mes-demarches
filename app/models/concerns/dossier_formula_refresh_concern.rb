@@ -103,6 +103,9 @@ module DossierFormulaRefreshConcern
       row_id = champ.row_id
     end
     return if stable_ids.empty?
+    # pf: source sur un tampon et aval entièrement privé : la passe sauterait
+    # tout, inutile d'en construire une.
+    return if champ.stream != Champ::MAIN_STREAM && stable_ids.all? { graph.node(_1).type_de_champ.private? }
 
     # pf: with_champ_stream entoure la construction de la passe : elle lit les
     # champs du flux de la source et y écrit. Sur un tampon, la passe saute les
