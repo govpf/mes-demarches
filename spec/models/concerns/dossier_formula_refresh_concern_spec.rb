@@ -149,6 +149,51 @@ describe DossierFormulaRefreshConcern do
     end
   end
 
+  # pf: une transition d'état fait plusieurs save! dans la même transaction ;
+  # le recalcul des formules d'état doit quand même avoir lieu à la clôture.
+  describe 'recalcul des formules d’état à la clôture' do
+    let(:procedure) {
+      create(:procedure, :published, types_de_champ_private: [{ type: :formule, libelle: 'Délai' }])
+    }
+    let(:delai_tdc) { revision.types_de_champ.find { _1.libelle == 'Délai' } }
+    let(:dossier) { create(:dossier, :with_entreprise, :en_instruction, procedure:) }
+    let(:instructeur) { create(:instructeur) }
+
+    before do
+      set_expression(delai_tdc, 'ANNEE({dossier_processed_at})')
+      dossier.compute_formulas_in_order
+    end
+
+    {
+      accepter!: 'accepter!',
+      refuser!: 'refuser!',
+      classer_sans_suite!: 'classer_sans_suite!',
+    }.each do |transition, label|
+      it "calcule la formule d'état avec #{label}, sans appel explicite" do
+        travel_to(Time.zone.local(2030, 3, 1)) do
+          dossier.public_send(transition, instructeur:, motivation: 'ok')
+        end
+        expect(value_of(delai_tdc)).to eq('2030')
+      end
+    end
+
+    it 'aboutit quand le recalcul échoue, et envoie l’erreur à Sentry' do
+      allow(FormulaPass).to receive(:new).and_raise(StandardError, 'boum')
+      allow(Rails.logger).to receive(:error)
+      expect(Sentry).to receive(:capture_exception).with(an_instance_of(StandardError), extra: { dossier_id: dossier.id })
+
+      expect { dossier.accepter!(instructeur:, motivation: 'ok') }.not_to raise_error
+      expect(dossier.reload).to be_accepte
+      expect(Rails.logger).to have_received(:error).with(/\[FormulaRefresh\] dossier=#{dossier.id} error=StandardError: boum/)
+    end
+
+    it 'ne laisse pas le drapeau fuir sur un enregistrement sans rapport' do
+      dossier.accepter!(instructeur:, motivation: 'ok')
+      expect(dossier).not_to receive(:refresh_state_dependent_formulas)
+      dossier.update!(hidden_by_user_at: Time.zone.now)
+    end
+  end
+
   # pf: une formule à drapeau (horloge, état, identité) recalculée hors cascade
   # doit entraîner les formules qui la lisent, dans l'ordre du graphe (D3).
   describe 'aval des formules à drapeau' do
@@ -238,7 +283,30 @@ describe DossierFormulaRefreshConcern do
     end
   end
 
-  # pf: une formule en aval sans champ en base n'est pas écrite (pas d'erreur journalisée).
+  # pf: source sur un tampon et aval entièrement privé : aucune passe construite.
+  describe 'source sur un tampon, aval entièrement privé' do
+    let(:procedure) {
+      create(:procedure, :published,
+        types_de_champ_public: [{ type: :integer_number, libelle: 'Source' }],
+        types_de_champ_private: [{ type: :formule, libelle: 'Privée' }])
+    }
+    let(:source_tdc) { revision.types_de_champ.find { _1.libelle == 'Source' } }
+    let(:privee_tdc) { revision.types_de_champ.find { _1.libelle == 'Privée' } }
+
+    before do
+      set_expression(privee_tdc, '{Source} * 2')
+      dossier.update_columns(state: 'en_construction', depose_at: Time.zone.now, en_construction_at: Time.zone.now)
+    end
+
+    it 'ne construit pas de passe' do
+      champ = fresh_dossier.then { |d| d.with_update_stream(d.user) { d.champ_for_update(source_tdc, row_id: nil, updated_by: 'test') } }
+      expect(champ.stream).to eq(Champ::USER_BUFFER_STREAM)
+      expect(FormulaPass).not_to receive(:new)
+      fresh_dossier.refresh_formulas_after(champ)
+    end
+  end
+
+  # pf: une formule en aval sans champ en base est créée par la passe (pas d'erreur journalisée).
   describe 'aval non enregistré' do
     let(:procedure) {
       create(:procedure, :published, types_de_champ_private: [
@@ -256,11 +324,12 @@ describe DossierFormulaRefreshConcern do
       Champ.where(dossier_id: dossier.id, stable_id: b_tdc.stable_id).delete_all
     end
 
-    it 'ne journalise aucune erreur [FormulaRefresh]' do
+    it 'crée la formule aval manquante sans journaliser d’erreur [FormulaRefresh]' do
       expect(fresh_dossier.champs.find { _1.stable_id == b_tdc.stable_id }).to be_nil
       allow(Rails.logger).to receive(:error).and_call_original
       fresh_dossier.refresh_clock_dependent_formulas(scope: :private_only)
       expect(Rails.logger).not_to have_received(:error).with(/\[FormulaRefresh\]/)
+      expect(value_of(b_tdc)).to eq((Time.zone.today.year + 1).to_s)
     end
   end
 

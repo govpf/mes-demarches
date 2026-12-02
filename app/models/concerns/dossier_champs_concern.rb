@@ -15,37 +15,6 @@ module DossierChampsConcern
       champ.type_de_champ = type_de_champ
       champ
     end
-
-    # pf: recalcul en mémoire des champs formule dans deux situations :
-    #
-    # 1. Révision brouillon (preview, dossier de test) : la révision mute en
-    #    permanence — l'admin édite la procédure en direct. Les valeurs
-    #    persistées peuvent être obsolètes (expression modifiée, source
-    #    ajoutée/supprimée). On recalcule systématiquement.
-    #
-    # 2. Champ non encore persisté (new_record?) : après un rebase ou une
-    #    création lazy, le champ formule n'a pas de ligne en BDD. On calcule
-    #    sa valeur à la lecture pour que l'affichage soit correct, même si
-    #    le rebase n'a pas créé le champ (filet de sécurité pour les dossiers
-    #    rebasés avant le fix du rebase).
-    #
-    # Les dossiers sur révision publiée avec champ déjà persisté ne sont pas
-    # concernés : l'appel explicite à refresh_formulas_after par les
-    # controllers / mutations garde leur valeur à jour.
-    #
-    # Garde contre la récursion : FormulaCalculationService passe par
-    # project_champs_*_all → project_champ pour construire sa vue du dossier.
-    # Sans garde, le recalcul déclencherait un nouveau recalcul sur les mêmes
-    # champs, à l'infini. On ne recalcule que pour le premier appel entrant.
-    if type_de_champ.formule? && !Thread.current[:dossier_champs_formule_recomputing] && (revision&.draft? || projected.new_record?) && projected.respond_to?(:compute_value_from_formula)
-      Thread.current[:dossier_champs_formule_recomputing] = true
-      begin
-        projected.value = projected.compute_value_from_formula
-      ensure
-        Thread.current[:dossier_champs_formule_recomputing] = nil
-      end
-    end
-
     projected
   end
 
@@ -376,19 +345,7 @@ module DossierChampsConcern
     reset_champs_cache
     @stream = Champ::MAIN_STREAM
 
-    # pf: Recalcul des formules privées après merge. Pendant que le dossier
-    # était sur un buffer, refresh_formulas_after a explicitement skippé
-    # les formules privées (cf. check_valid_stream_on_write? qui interdit
-    # l'écriture privée hors main). Maintenant que les sources promues sont
-    # sur main et que @stream est aligné, on peut les recalculer.
-    #
-    # On cible uniquement les formules privées : les formules publiques ont
-    # été calculées en cascade pendant que le dossier était en buffer, puis
-    # promues à main par l'update_all ci-dessus.
-    private_formula_stable_ids = revision.types_de_champ_private
-      .filter(&:formule?)
-      .map(&:stable_id)
-    compute_formulas_in_order(only: private_formula_stable_ids) if private_formula_stable_ids.any?
+    recompute_private_formulas # pf: annotations privées recalculées une fois les sources promues sur main
   end
 
   def with_stream(stream)

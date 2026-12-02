@@ -214,7 +214,7 @@ Sites qui doivent déclencher la cascade :
 - API entreprise : `APIEntrepriseService#create_etablissement` (via `update_champ_value_json!`)
 
 Sites qui ne déclenchent **pas** la cascade (recalcul géré autrement) :
-- `DossierCloneConcern#clone` : valeurs héritées de la source ; `rebase!` qui suit recalcule si la révision a changé.
+- `DossierCloneConcern#clone` : valeurs publiques héritées de la source ; `rebase!` qui suit recalcule si la révision a changé ; les formules privées sont recalculées à la fin du clonage (`recompute_private_formulas`), car `Champ#clone` ne copie pas la valeur des champs privés.
 - `DossierRebaseConcern#rebase!` : appelle `compute_formulas_in_order` à la fin.
 - `DossierChampsConcern#merge_user_buffer_stream!` : appelle `compute_formulas_in_order(only: private_formula_stable_ids)` à la fin.
 - `DossierPrefillableConcern` + `Users::DossiersController#new_dossier` : appellent `compute_initial_formulas` après le prefill / la création.
@@ -228,6 +228,16 @@ Ordre de calcul et dépendants : le graphe de la révision (`revision.formula_gr
 est la seule source de l'ordre de calcul et des dépendants (public, chaque bloc déplié
 à sa place, puis privé). Toute nouvelle analyse de `{…}` passe par `FormulaReferences`.
 Les recalculs par drapeau (état, horloge, identité) incluent l'aval des formules touchées.
+
+Moteur : tous les recalculs passent par la passe `FormulaPass` ; les méthodes du
+dossier citées dans cette section (`refresh_formulas_after`, `compute_formulas_in_order`…)
+restent les points d'entrée. Les formules-ligne des blocs répétables sont enregistrées
+comme les autres. Les formules enregistrées d'un dossier terminé sont figées (aucune
+écriture), sauf transition d'état, modification d'une annotation privée, rebase et
+tâche de rattrapage ; la règle est définie une seule fois, `FormulaPass.frozen?`. Un champ
+formule non enregistré d'un dossier terminé est calculé à l'affichage, sans écriture.
+L'affichage d'une valeur non figée passe par `Champs::FormuleChamp#value`. Une tâche de
+maintenance (rattrapage) crée les champs formule manquants.
 
 Si tu ajoutes un nouveau flux qui modifie un champ source, **ajoute l'appel
 explicite** + une spec d'intégration qui vérifie que la formule dépendante

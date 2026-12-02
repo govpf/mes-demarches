@@ -246,5 +246,57 @@ RSpec.describe DossierCloneConcern do
         expect(cloned_formule_champ.value.to_s).to eq('42')
       end
     end
+
+    # pf: Champ#clone (upstream) ne copie pas la valeur des champs privés : les
+    # formules privées, enregistrées sur la source, arrivent vides sur le clone
+    # et sont recalculées à la fin du clonage (recompute_private_formulas).
+    context 'with private formula champs' do
+      let(:types_de_champ_public) { [{ type: :integer_number, libelle: 'Source', stable_id: 100 }] }
+      let(:types_de_champ_private) do
+        [
+          { type: :formule, libelle: 'Annotation', stable_id: 201 },
+          {
+            type: :repetition, libelle: 'Suivi', stable_id: 202, mandatory: false, children: [
+              { type: :integer_number, libelle: 'Quantité', stable_id: 203 },
+              { type: :formule, libelle: 'Ligne', stable_id: 204 },
+            ],
+          },
+        ]
+      end
+      let(:dossier) { create(:dossier, procedure:) }
+      let(:revision) { procedure.active_revision }
+
+      def tdc(stable_id) = revision.types_de_champ.find { _1.stable_id == stable_id }
+
+      def en_base(dossier_id, stable_id)
+        Champ.where(dossier_id:, stable_id:, stream: Champ::MAIN_STREAM).order(:row_id).map { [_1.row_id, _1.read_attribute(:value)] }
+      end
+
+      # pf: expressions posées avant la création du dossier (révision partagée).
+      before do
+        tdc(201).update!(formule_expression: '{tdc100} + 1')
+        tdc(204).update!(formule_expression: '{tdc100} * 10')
+
+        dossier.champ_for_update(tdc(100), row_id: nil, updated_by: 'test').update!(value: '4')
+        dossier.repetition_row_ids(tdc(202)).each { dossier.repetition_remove_row(tdc(202), _1, updated_by: 'test') }
+        2.times { dossier.repetition_add_row(tdc(202), updated_by: 'test') }
+        Dossier.find(dossier.id).compute_formulas_in_order
+        dossier.update_columns(state: 'en_construction', depose_at: Time.zone.now, en_construction_at: Time.zone.now)
+      end
+
+      it 'recalcule les formules privées, racine et formules-ligne, sur le clone' do
+        lignes = dossier.repetition_row_ids(tdc(202))
+        expect(lignes.size).to eq(2)
+        expect(en_base(dossier.id, 201)).to eq([[nil, '5']])
+        expect(en_base(dossier.id, 204)).to eq(lignes.sort.map { [_1, '40'] })
+
+        cloned = Dossier.find(dossier.id).clone
+
+        expect(en_base(cloned.id, 201)).to eq([[nil, '5']])
+        lignes_clonees = cloned.repetition_row_ids(cloned.revision.types_de_champ.find { _1.stable_id == 202 })
+        expect(lignes_clonees.size).to eq(2)
+        expect(en_base(cloned.id, 204)).to eq(lignes_clonees.sort.map { [_1, '40'] })
+      end
+    end
   end
 end

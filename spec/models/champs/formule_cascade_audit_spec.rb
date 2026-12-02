@@ -55,12 +55,13 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
     it "recalcule les 10 formules quand la source change" do
       source_champ = dossier.champs.find { |c| c.type_de_champ.integer_number? }
       source_champ.update!(value: '100')
+      dossier.refresh_formulas_after(source_champ)
 
       # Vérifier que les formules ont été recalculées
       dossier.reload
       formule_champs = dossier.champs.filter { |c| c.type_de_champ.formule? }
       formule_champs.each do |fc|
-        expect(fc.compute_value_from_formula).to eq('200'), "Formule #{fc.libelle} non recalculée"
+        expect(fc.value).to eq('200'), "Formule #{fc.libelle} non recalculée"
       end
     end
 
@@ -354,9 +355,10 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
   # ----------------------------------------------------------------------
   # pf: Total = SOMME({Lignes/Montant TTC}) où Montant TTC = Prix HT × 2 (formule
   # par ligne). Vérifie que modifier UNE source recalcule la formule-ligne PUIS
-  # l'agrégat, SANS corrompre les autres lignes. Non-régression de la fuite
-  # value_overrides (keyé stable_id, row-aveugle) : l'override d'une ligne ne
-  # doit pas s'appliquer aux autres lignes lors du recalcul des formules-ligne.
+  # l'agrégat, SANS corrompre les autres lignes. Non-régression d'une ancienne
+  # fuite (valeurs calculées keyées par stable_id seul, aveugles à la ligne) :
+  # la valeur d'une ligne ne doit pas s'appliquer aux autres lignes. La passe
+  # garde ses valeurs par (stable_id, row_id).
   describe 'agrégat d\'une formule-ligne (valeurs par ligne distinctes)' do
     let(:procedure) do
       create(:procedure, :published, types_de_champ_public: [
@@ -402,9 +404,9 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
   end
 
   # pf: formule-ligne qui lit une formule RACINE (ex. taux calculé hors bloc,
-  # appliqué à chaque ligne), puis agrégat hors bloc. La formule racine est
-  # persistée, la formule-ligne non : la cascade depuis la source de la formule
-  # racine doit aller jusqu'à l'agrégat.
+  # appliqué à chaque ligne), puis agrégat hors bloc. La cascade depuis la
+  # source de la formule racine doit aller jusqu'à l'agrégat, en passant par
+  # la formule-ligne de chaque ligne.
   describe 'formule-ligne qui lit une formule racine' do
     let(:procedure) do
       create(:procedure, :published, types_de_champ_public: [
@@ -499,8 +501,6 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
     end
 
     it 'affiche la formule aval à jour après modification de l\'expression amont' do
-      pending 'refonte « passe accumulante » appliquée à l\'affichage en brouillon ' \
-              '(docs/superpowers/specs/2026-05-28-formule-passe-accumulante-design.md §3 bis)'
       expect(revision).to be_draft
       expect(affiche(plus_un_tdc)).to eq('21')
 
@@ -511,11 +511,72 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
     end
   end
 
-  # pf: la cascade injecte `champ.value` brut dans seed_overrides, ce qui
-  # court-circuite le parsing de la colonne :enums — le binding reçoit la
-  # sérialisation JSON `'["Bus"]'` et non un Array. Sans reparsing, CONTIENT
-  # renvoyait false alors que l'option venait d'être cochée (bug détecté par
-  # spec/system/users/formula_multiple_choice_spec.rb).
+  # pf: lecture de la valeur sur un dossier de test (révision brouillon) : la
+  # passe d'affichage mémorisée par le dossier est jetée quand une source
+  # change, et une condition de visibilité qui lit une formule pendant la
+  # passe ne la relance pas à l'infini (Review Focus 1 et 5 du plan PR 2).
+  describe 'dossier de test : lecture de la valeur par la passe d\'affichage' do
+    include Logic
+
+    let(:procedure) do
+      create(:procedure, types_de_champ_public: [
+        { type: :integer_number, libelle: 'Source', stable_id: 60 },
+        { type: :formule, libelle: 'Double', stable_id: 61, formule_expression: '{tdc60} * 2' },
+        {
+          type: :text, libelle: 'Détail', stable_id: 62,
+          condition: greater_than(champ_value(61), constant(5)),
+        },
+        { type: :formule, libelle: 'Écho', stable_id: 63, formule_expression: '{tdc62}' },
+      ])
+    end
+    let(:dossier_test) { create(:dossier, procedure:) }
+    let(:revision) { dossier_test.revision }
+    let(:source) { revision.types_de_champ.find { _1.stable_id == 60 } }
+    let(:double) { revision.types_de_champ.find { _1.stable_id == 61 } }
+    let(:detail) { revision.types_de_champ.find { _1.stable_id == 62 } }
+    let(:echo) { revision.types_de_champ.find { _1.stable_id == 63 } }
+
+    before do
+      expect(revision).to be_draft
+      champ = dossier_test.champ_for_update(source, row_id: nil, updated_by: 'test')
+      champ.update!(value: '5')
+      dossier_test.refresh_formulas_after(champ)
+    end
+
+    it 'voit la nouvelle valeur après la modification d’une source dans la même requête' do
+      expect(dossier_test.project_champ(double).value).to eq('10')
+      champ = dossier_test.champ_for_update(source, row_id: nil, updated_by: 'test')
+      champ.update!(value: '7')
+      dossier_test.refresh_formulas_after(champ)
+      expect(dossier_test.project_champ(double).value).to eq('14')
+    end
+
+    it 'jette la passe d’affichage à chaque appel de refresh_formulas_after, même sans rien à écrire' do
+      passe = dossier_test.formula_pass
+      expect(dossier_test.formula_pass).to equal(passe)
+
+      # Source elle-même formule : sortie anticipée de refresh_formulas_after.
+      dossier_test.refresh_formulas_after(dossier_test.project_champ(double))
+      expect(dossier_test.formula_pass).not_to equal(passe)
+
+      passe = dossier_test.formula_pass
+      # Pas de champ du tout : première sortie anticipée.
+      dossier_test.refresh_formulas_after(nil)
+      expect(dossier_test.formula_pass).not_to equal(passe)
+    end
+
+    it 'ne boucle pas en calculant une formule qui lit un champ dont la condition de visibilité lit une formule' do
+      expect { Timeout.timeout(5) { dossier_test.project_champ(echo).value } }.not_to raise_error
+      expect(dossier_test.project_champ(detail).visible?).to be(true)
+    end
+  end
+
+  # pf: non-régression — l'ancienne cascade injectait `champ.value` brut comme
+  # valeur de la source, ce qui court-circuitait le parsing de la colonne
+  # :enums — le binding recevait la sérialisation JSON `'["Bus"]'` et non un
+  # Array. Sans reparsing, CONTIENT renvoyait false alors que l'option venait
+  # d'être cochée (bug détecté par spec/system/users/formula_multiple_choice_spec.rb).
+  # La passe lit la source par sa colonne.
   describe 'CONTIENT sur un champ à choix multiple' do
     let(:procedure) do
       create(:procedure, :published, types_de_champ_public: [
@@ -526,7 +587,7 @@ RSpec.describe 'Formule cascade refresh_formulas_after', type: :model do
     # pf: dossier non peuplé — :with_populated_champs charge et met en cache
     # revision.types_de_champ à la création, donc avec des formule_deps stale
     # (l'expression est posée juste après par le before). Le champ formule est
-    # créé par la cascade elle-même (create_missing).
+    # créé par la cascade elle-même (enregistrement par la passe).
     let(:dossier) { create(:dossier, procedure: procedure) }
     let(:moyens_tdc) { procedure.active_revision.types_de_champ.find { _1.libelle == 'Moyens' } }
     let(:mode_tdc) { procedure.active_revision.types_de_champ.find { _1.libelle == 'Mode' } }

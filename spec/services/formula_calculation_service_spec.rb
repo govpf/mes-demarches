@@ -31,7 +31,7 @@ describe FormulaCalculationService do
       let(:montant_champ) { dossier.project_champs_public[0] }
       let(:taux_champ) { dossier.project_champs_public[1] }
       let(:formule_champ) { dossier.project_champs_public[2] }
-      let(:service) { described_class.new(dossier, locale: :fr) }
+      let(:service) { described_class.new(dossier) }
 
       before do
         montant_champ.update(value: '1000')
@@ -205,7 +205,7 @@ describe FormulaCalculationService do
           expr, _deps = FormulaExpressionService.convert_to_stable_ids('SI(ET({Prix 1} > 50, {Prix 2} > 100), "OK", "KO")', procedure.active_revision)
           formule.type_de_champ.update(formule_expression: expr)
 
-          service = described_class.new(dossier, locale: :fr)
+          service = described_class.new(dossier)
           expect(service.compute_value(formule)).to eq('OK')
         end
 
@@ -356,7 +356,7 @@ describe FormulaCalculationService do
     end
 
     # pf: régression — un champ texte référencé nu doit retourner son contenu,
-    # et non être silencieusement converti en 0 via extract_number_from_text.
+    # et non être silencieusement converti en 0 par la conversion numérique de FormulaLanguage (VALEUR).
     context 'with text field references (non-regression for silent ->0 coercion)' do
       let(:procedure) {
         create(:procedure, :published, types_de_champ_public: [
@@ -375,7 +375,7 @@ describe FormulaCalculationService do
       let(:siret)      { dossier.project_champs_public[3] }
       let(:prix_texte) { dossier.project_champs_public[4] }
       let(:formule)    { dossier.project_champs_public[5] }
-      let(:service)    { described_class.new(dossier, locale: :fr) }
+      let(:service)    { described_class.new(dossier) }
 
       def compute_with(expression)
         expr, _deps = FormulaExpressionService.convert_to_stable_ids(expression, procedure.active_revision)
@@ -453,7 +453,7 @@ describe FormulaCalculationService do
     end
 
     # pf: quand une formule référence une autre formule booléenne,
-    # format_value_for_dentaku doit convertir "true"/"false" correctement
+    # FormulaValues.typed doit convertir "true"/"false" correctement
     # (bug latent si on fait seulement `value ? 1 : 0` car "false" est truthy).
     context 'when a formula references another boolean formula' do
       let(:procedure) {
@@ -467,7 +467,7 @@ describe FormulaCalculationService do
       let(:age_champ) { dossier.project_champs_public[0] }
       let(:majeur_champ) { dossier.project_champs_public[1] }
       let(:label_champ) { dossier.project_champs_public[2] }
-      let(:service) { described_class.new(dossier, locale: :fr) }
+      let(:service) { described_class.new(dossier) }
 
       before do
         expr_majeur, _ = FormulaExpressionService.convert_to_stable_ids('{Age} >= 18', procedure.active_revision)
@@ -494,7 +494,7 @@ describe FormulaCalculationService do
 
     # pf: non-régression — une formule qui retourne un entier (ex: ARRONDI(x, 0)
     # ou un simple {champ_entier}) ne doit PAS introduire un "x.0" quand elle
-    # est référencée par une autre formule. format_value_for_dentaku case :decimal
+    # est référencée par une autre formule. FormulaValues.typed case :decimal
     # doit préserver le type Integer si la valeur stockée est sans décimale.
     context 'when a formula references another numeric formula that returned an integer' do
       let(:procedure) {
@@ -508,7 +508,7 @@ describe FormulaCalculationService do
       let(:x_champ) { dossier.project_champs_public[0] }
       let(:rounded_champ) { dossier.project_champs_public[1] }
       let(:label_champ) { dossier.project_champs_public[2] }
-      let(:service) { described_class.new(dossier, locale: :fr) }
+      let(:service) { described_class.new(dossier) }
 
       before do
         expr_r, _ = FormulaExpressionService.convert_to_stable_ids('ARRONDI({X}, 0)', procedure.active_revision)
@@ -540,7 +540,7 @@ describe FormulaCalculationService do
 
     # pf: non-régression — une formule qui référence juste un champ booléen
     # (checkbox, yes_no, ou formule booléenne) doit rendre "true"/"false",
-    # pas "1"/"0". Le typage boolean doit se propager jusqu'à format_result.
+    # pas "1"/"0". Le typage boolean doit se propager jusqu'à FormulaValues.format_result.
     context 'single-reference boolean formulas' do
       let(:procedure) {
         create(:procedure, :published, types_de_champ_public: [
@@ -555,7 +555,7 @@ describe FormulaCalculationService do
       let(:ouinon_champ) { dossier.project_champs_public[1] }
       let(:f_checkbox) { dossier.project_champs_public[2] }
       let(:f_ouinon) { dossier.project_champs_public[3] }
-      let(:service) { described_class.new(dossier, locale: :fr) }
+      let(:service) { described_class.new(dossier) }
 
       before do
         expr1, _ = FormulaExpressionService.convert_to_stable_ids('{CaseACocher}', procedure.active_revision)
@@ -614,7 +614,7 @@ describe FormulaCalculationService do
     # Les champs date sont passés à Dentaku comme objets Date/DateTime natifs.
     context 'with French date functions' do
       let(:formule_champ) { Champs::FormuleChamp.new(dossier: dossier) }
-      let(:service) { described_class.new(dossier, locale: :fr) }
+      let(:service) { described_class.new(dossier) }
 
       def compute(expression)
         allow(formule_champ).to receive(:type_de_champ).and_return(build(:type_de_champ_formule, formule_expression: expression))
@@ -837,7 +837,7 @@ describe FormulaCalculationService do
         let(:dossier) { create(:dossier, :with_populated_champs, procedure: procedure) }
         let(:date_champ) { dossier.project_champs_public[0] }
         let(:formule)    { dossier.project_champs_public[1] }
-        let(:service)    { described_class.new(dossier, locale: :fr) }
+        let(:service)    { described_class.new(dossier) }
 
         def compute_with(expression)
           expr, _deps = FormulaExpressionService.convert_to_stable_ids(expression, procedure.active_revision)
@@ -880,129 +880,9 @@ describe FormulaCalculationService do
     end
   end
 
-  # pf: traductions françaises des erreurs Dentaku
-  describe '.translate_error' do
-    it 'translates undefined function in French' do
-      error = begin
-        FormulaCalculationService.new_calculator.evaluate!('FOO(1)')
-              rescue Dentaku::ParseError => e
-                e
-      end
-      expect(described_class.translate_error(error)).to eq("La fonction 'foo' n'existe pas")
-    end
-
-    it 'translates unbalanced parenthesis in French' do
-      error = begin
-        FormulaCalculationService.new_calculator.evaluate!('(1+2')
-              rescue Dentaku::TokenizerError => e
-                e
-      end
-      expect(described_class.translate_error(error)).to eq("Trop de parenthèses ouvrantes '('")
-    end
-
-    it 'translates too few operands in French with readable operator symbol' do
-      error = begin
-        FormulaCalculationService.new_calculator.evaluate!('1 +')
-              rescue Dentaku::ParseError => e
-                e
-      end
-      msg = described_class.translate_error(error)
-      expect(msg).to include("manque d'arguments")
-      expect(msg).to include("'+'")
-      expect(msg).not_to include('Dentaku::AST')
-      expect(msg).not_to include('#<Class')
-    end
-
-    it 'translates too few operands for a custom function (SI) with readable name' do
-      calc = FormulaCalculationService.new_calculator(locale: :fr)
-      error = begin
-        calc.evaluate!('SI(1)')
-              rescue Dentaku::ParseError => e
-                e
-      end
-      msg = described_class.translate_error(error)
-      expect(msg).to include("'SI'")
-      expect(msg).not_to include('#<Class')
-    end
-
-    it 'formats arithmetic operators as their symbol' do
-      expect(described_class.format_operator(Dentaku::AST::Addition)).to eq('+')
-      expect(described_class.format_operator(Dentaku::AST::Multiplication)).to eq('*')
-      expect(described_class.format_operator(Dentaku::AST::Division)).to eq('/')
-      expect(described_class.format_operator(Dentaku::AST::Equal)).to eq('==')
-    end
-
-    it 'translates unbound variable in French' do
-      error = begin
-        FormulaCalculationService.new_calculator.evaluate!('x + 1')
-              rescue Dentaku::UnboundVariableError => e
-                e
-      end
-      expect(described_class.translate_error(error)).to eq("La variable 'x' n'est pas définie")
-    end
-  end
-
-  describe '.detect_equals_operator_hint' do
-    it 'detects single = and returns hint' do
-      expect(described_class.detect_equals_operator_hint('SI({x} = 5, 1, 0)')).to include("Utilisez '=='")
-    end
-
-    it 'does not trigger on ==' do
-      expect(described_class.detect_equals_operator_hint('SI({x} == 5, 1, 0)')).to be_nil
-    end
-
-    it 'does not trigger on >=' do
-      expect(described_class.detect_equals_operator_hint('SI({x} >= 5, 1, 0)')).to be_nil
-    end
-
-    it 'does not trigger on <=' do
-      expect(described_class.detect_equals_operator_hint('SI({x} <= 5, 1, 0)')).to be_nil
-    end
-
-    it 'does not trigger on !=' do
-      expect(described_class.detect_equals_operator_hint('SI({x} != 5, 1, 0)')).to be_nil
-    end
-
-    it 'returns nil on blank expression' do
-      expect(described_class.detect_equals_operator_hint('')).to be_nil
-    end
-
-    it 'does not trigger on = inside a double-quoted string' do
-      expression = 'CONCATENER("https://www.mes-demarches.gov.pf/commencer/xxx?champ_Q2hhbXAtMTk3MDI3=", ENTIER({N° dossier}))'
-      expect(described_class.detect_equals_operator_hint(expression)).to be_nil
-    end
-
-    it 'does not trigger on = inside a single-quoted string' do
-      expect(described_class.detect_equals_operator_hint("CONCATENER('a=b', {x})")).to be_nil
-    end
-
-    it 'does not trigger on = inside a champ reference' do
-      expect(described_class.detect_equals_operator_hint("SI({Montant = HT} > 5, {Nom de l'usager}, 0)")).to be_nil
-    end
-
-    it 'still detects single = outside strings' do
-      expect(described_class.detect_equals_operator_hint('SI({x} = "a=b", 1, 0)')).to include("Utilisez '=='")
-    end
-  end
-
-  # pf: Non-regression — les fonctions FR (SI, ARRONDI, SOMME, AGE…) sont des
-  # noms d'API stables stockés en DB, pas des éléments d'UI. Elles doivent
-  # être disponibles peu importe la locale d'affichage de l'utilisateur qui
-  # consulte le dossier (sinon : un instructeur en UI anglaise voyait toutes
-  # les formules retourner nil silencieusement).
-  describe '.new_calculator (locale-agnostic)' do
-    [:fr, :en, :de, nil, 'fr-FR'].each do |locale|
-      it "registers French functions even with locale=#{locale.inspect}" do
-        calc = described_class.new_calculator(locale: locale)
-        result = calc.evaluate('ARRONDI(SI(x > 0, x * 1.16, 0))', x: 200)
-        expect(result).to eq(232)
-      end
-    end
-  end
-
   # pf: Quand Dentaku.evaluate retourne nil silencieusement (échec d'évaluation
   # type mismatch, fonction inconnue, etc.), compute_value propage ce nil
-  # au lieu de le convertir en "" via format_result. Permet à l'affichage
+  # au lieu de le convertir en "" via FormulaValues.format_result. Permet à l'affichage
   # de distinguer "formule plantée" (nil) de "formule retournant chaîne
   # vide légitime" (""). Cas concret : AGE sur un champ date vide retourne
   # nil (cf. lambda AGE qui fait `next nil if birth.nil?`).
@@ -1014,13 +894,13 @@ describe FormulaCalculationService do
     before { formule_champ.type_de_champ.update(formule_expression: 'ANNEE({self_created_at})') }
 
     it 'calcule à partir de la date de création du dossier' do
-      expect(described_class.new(dossier, locale: :fr).compute_value(formule_champ)).to eq('2024')
+      expect(described_class.new(dossier).compute_value(formule_champ)).to eq('2024')
     end
   end
 
   describe '#compute_value with formula returning nil' do
     let(:formule_champ) { Champs::FormuleChamp.new(dossier: dossier) }
-    let(:service) { described_class.new(dossier, locale: :fr) }
+    let(:service) { described_class.new(dossier) }
 
     it 'propagates nil from a custom function (AGE on nil)' do
       allow(formule_champ).to receive(:type_de_champ).and_return(build(:type_de_champ_formule, formule_expression: 'AGE(d)'))
@@ -1234,12 +1114,13 @@ describe FormulaCalculationService do
       end
     end
 
-    # pf: non-régression — la cascade injecte la valeur brute du champ source
-    # via seed_overrides, ce qui court-circuite le parsing de la colonne : le
-    # binding reçoit la sérialisation JSON `'["Bus"]'` et non un Array.
-    # Sans reparsing, CONTIENT renvoyait false alors que l'option était cochée.
-    describe 'valeur injectée par la cascade (seed_overrides)' do
-      let(:service) { described_class.new(dossier, value_overrides: { moyens_tdc.stable_id => '["Vélo","Bus"]' }) }
+    # pf: une valeur posée en mémoire sur un champ source, sans être
+    # enregistrée (ici la sérialisation JSON compacte d'un choix multiple),
+    # est visible par la passe, qui lit les champs du dossier.
+    describe 'valeur posée en mémoire, non enregistrée, sur un champ source : visible par la passe' do
+      before do
+        dossier.project_champs_public.find { _1.stable_id == moyens_tdc.stable_id }.value = '["Vélo","Bus"]'
+      end
 
       it 'CONTIENT reparse la sérialisation JSON injectée' do
         expect(compute("CONTIENT(#{moyens_ref}, \"Bus\")")).to eq('true')
@@ -1273,6 +1154,13 @@ describe FormulaCalculationService do
     let(:formule_tdc) { revision.types_de_champ.find { _1.libelle == 'Total' } }
     let(:formule_champ) { dossier.project_champs_public.find { _1.stable_id == formule_tdc.stable_id } }
     let(:service) { described_class.new(dossier) }
+
+    # pf: retire les formules-ligne enregistrées (ajout de ligne) pour simuler un
+    # dossier antérieur à leur enregistrement.
+    def retirer_formules_ligne
+      Champ.where(dossier_id: dossier.id, type: 'Champs::FormuleChamp').where.not(row_id: nil).delete_all
+      dossier.reload
+    end
 
     def add_row_with_prix_ht(value)
       row_id = dossier.repetition_add_row(bloc_tdc, updated_by: 'test')
@@ -1501,13 +1389,14 @@ describe FormulaCalculationService do
         total_tdc.update!(formule_expression: "SOMME({tdc#{bloc_tdc.stable_id}/sub_#{ligne_formule_tdc.stable_id}})")
       end
 
-      # pf: on NE crée PAS le champ formule-ligne (Montant TTC) : c'est le cas
-      # réel — la cascade ne persiste pas les champs formule enfants d'un bloc
-      # (return [] if tdc.child?), et en preview ils n'existent que matérialisés.
-      # L'agrégat doit donc recalculer la formule-ligne à la volée par ligne.
+      # pf: le champ formule-ligne (Montant TTC) n'est pas enregistré : cas d'un
+      # dossier antérieur à l'enregistrement des formules-ligne (l'ajout de ligne
+      # les crée désormais, on les retire). L'agrégat doit donc recalculer la
+      # formule-ligne à la volée par ligne.
       def add_row_with_prix(prix)
         row_id = dossier.repetition_add_row(bloc_tdc, updated_by: 'test')
         dossier.champ_for_update(prix_ht_tdc, row_id:, updated_by: 'test').update!(value: prix.to_s)
+        retirer_formules_ligne
         row_id
       end
 
@@ -1520,7 +1409,8 @@ describe FormulaCalculationService do
 
     # pf: formule-ligne qui référence une AUTRE formule-ligne de la même ligne
     # (ex. Montant réel = MIN(Montant théorique, Plafond), dossier 690725).
-    # Aucune des deux n'est persistée (return [] if tdc.child?) : la formule aval
+    # Aucune des deux n'est enregistrée (dossier antérieur à l'enregistrement
+    # des formules-ligne, cf. retirer_formules_ligne) : la formule aval
     # doit recalculer la formule amont à la volée pour sa ligne, sinon elle lit
     # nil → 0 et l'agrégat hors bloc vaut 0 aussi.
     context 'formule-ligne chaînée sur une autre formule-ligne' do
@@ -1554,6 +1444,7 @@ describe FormulaCalculationService do
       def add_row_with_surface(surface)
         row_id = dossier.repetition_add_row(bloc_tdc, updated_by: 'test')
         dossier.champ_for_update(surface_tdc, row_id:, updated_by: 'test').update!(value: surface.to_s)
+        retirer_formules_ligne
         row_id
       end
 

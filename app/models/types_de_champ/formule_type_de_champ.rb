@@ -37,7 +37,7 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
   FORMULA_NOT_COMPUTED_MARKER = '—'
 
   def champ_value(champ)
-    raw = champ.read_attribute(:value)
+    raw = champ.value
     return FORMULA_NOT_COMPUTED_MARKER if raw.nil?
     return champ_default_value if raw == ''
 
@@ -54,7 +54,7 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
   end
 
   def champ_value_for_export(champ, path = :value)
-    raw = champ.read_attribute(:value)
+    raw = champ.value
     # pf: pour l'export, pas de marker — nil et "" ressortent vides (cellule
     # vide dans CSV/Excel). Le marker "—" est uniquement pour l'affichage UI.
     return nil if raw.blank?
@@ -74,7 +74,7 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
   # pf: la colonne d'un champ formule doit porter le type réel de sa sortie
   # (number, boolean, string), pas le :text par défaut de TypeDeChamp.column_type.
   # Ça permet à FormulaCalculationService de dispatcher correctement dans
-  # format_value_for_dentaku quand une formule est référencée par une autre.
+  # FormulaValues.typed quand une formule est référencée par une autre.
   def columns(procedure:, displayable: true, prefix: nil)
     return [] unless fillable?
 
@@ -146,12 +146,12 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
       return
     end
 
-    # pf: Détection STATIQUE de référence circulaire (au lieu d'au runtime
-    # dans FormulaCalculationService#compute_value qui itérait `all_champs`
-    # pour chaque calcul, déclenchant des project_champs cascade en draft
-    # revision). Le cycle est une propriété intrinsèque du graphe de TDCs
-    # de la révision, indépendante du dossier ou des valeurs : on le valide
-    # une fois à la sauvegarde et on n'y revient plus.
+    # pf: Détection STATIQUE de référence circulaire (au lieu de l'ancienne
+    # détection au runtime, à chaque calcul, qui itérait `all_champs` et
+    # déclenchait des project_champs en cascade en draft revision). Le cycle
+    # est une propriété intrinsèque du graphe de TDCs de la révision,
+    # indépendante du dossier ou des valeurs : on le valide une fois à la
+    # sauvegarde et on n'y revient plus.
     if circular_reference?
       @type_de_champ.errors.add(:formule_expression, :circular_reference)
       return
@@ -175,7 +175,7 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
     # pf: détection préalable de '=' seul (confusion fréquente avec '==').
     # Dentaku traite 'x = 5' comme une affectation et remonte un
     # UnboundVariableError peu compréhensible pour l'utilisateur.
-    hint = FormulaCalculationService.detect_equals_operator_hint(expression)
+    hint = FormulaLanguage.detect_equals_operator_hint(expression)
     if hint.present?
       # pf: interpolation via :detail (pas :message, clé réservée par
       # errors.add → non conservée pour la ré-interpolation de full_messages).
@@ -194,7 +194,7 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
       ref_map[placeholder] = ref.raw
       placeholder
     end
-    calculator = FormulaCalculationService.new_calculator
+    calculator = FormulaLanguage.calculator
     ast_node = calculator.ast(testable)
 
     # pf: has_clock est calcule via l'AST (pas via regex) pour eviter les
@@ -228,7 +228,7 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
     @type_de_champ.formule_output_type = infer_output_type_from_reference(expression) || infer_output_type(ast_node)
   rescue Dentaku::ParseError, Dentaku::TokenizerError => e
     @type_de_champ.errors.add(:formule_expression, :invalid_syntax,
-                              detail: FormulaCalculationService.translate_error(e))
+                              detail: FormulaLanguage.translate_error(e))
   rescue StandardError
     # Autres erreurs Dentaku (UnboundVariable, etc.) — OK à ce stade,
     # les variables seront résolues au calcul.

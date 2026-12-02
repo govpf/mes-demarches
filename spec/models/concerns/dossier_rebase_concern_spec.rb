@@ -433,6 +433,46 @@ describe DossierRebaseConcern do
       end
     end
 
+    # pf: formule ajoutée dans un bloc répétable : le rebase crée le champ
+    # formule de chaque ligne existante, avec sa valeur.
+    context 'when a formule tdc is added in a repetition' do
+      let!(:procedure) do
+        create(:procedure, :published, types_de_champ_public: [
+          { type: :repetition, libelle: 'Lignes', mandatory: false, children: [{ type: :integer_number, libelle: 'Prix' }] },
+        ])
+      end
+      let!(:dossier) { create(:dossier, procedure:) }
+      let(:bloc_tdc) { dossier.revision.types_de_champ.find(&:repetition?) }
+      let(:prix_tdc) { dossier.revision.types_de_champ.find { _1.libelle == 'Prix' } }
+      let!(:row_ids) do
+        dossier.repetition_row_ids(bloc_tdc).each { dossier.repetition_remove_row(bloc_tdc, _1, updated_by: 'test') }
+        [10, 20].map do |valeur|
+          row_id = dossier.repetition_add_row(bloc_tdc, updated_by: 'test')
+          dossier.champ_for_update(prix_tdc, row_id:, updated_by: 'test').update!(value: valeur.to_s)
+          row_id
+        end
+      end
+
+      before do
+        draft = procedure.draft_revision
+        bloc = draft.types_de_champ.find(&:repetition?)
+        prix = draft.types_de_champ.find { _1.libelle == 'Prix' }
+        draft.add_type_de_champ(
+          type_champ: :formule, libelle: 'Montant', parent_stable_id: bloc.stable_id,
+          after_stable_id: prix.stable_id, formule_expression: "{tdc#{prix.stable_id}} * 3"
+        )
+        procedure.publish_revision!(procedure.administrateurs.first)
+      end
+
+      it 'creates the row formule champ of each existing row with its value' do
+        Dossier.find(dossier.id).rebase!
+
+        montant = procedure.reload.active_revision.types_de_champ.find { _1.libelle == 'Montant' }
+        champs = Champ.where(dossier_id: dossier.id, stable_id: montant.stable_id, stream: Champ::MAIN_STREAM)
+        expect(champs.to_h { [_1.row_id, _1.read_attribute(:value)] }).to eq(row_ids.zip(['30', '60']).to_h)
+      end
+    end
+
     context 'with a procedure with 2 tdc' do
       let!(:procedure) do
         create(:procedure, :published, types_de_champ_public: [{ type: :text, libelle: 'l1' }, { type: :text, libelle: 'l2' }])

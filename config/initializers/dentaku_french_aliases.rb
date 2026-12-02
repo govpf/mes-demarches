@@ -13,7 +13,7 @@
 # (AND/OR/NOT) sont en revanche stricts (n'acceptent que des booléens, retournent
 # nil sur 0/""), ce qui n'est pas le comportement attendu par un admin qui écrit
 # `ET({CaseACocher}, ...)`. On les garde donc en lambdas custom dans
-# FormulaCalculationService#add_french_functions, mais alignés sur Ruby pur
+# FormulaLanguage.add_french_functions, mais alignés sur Ruby pur
 # (args.all? { |a| a }).
 require 'dentaku'
 
@@ -23,7 +23,7 @@ require 'dentaku'
 #     si non trouvé (FIND natif est case-sensitive, 2 args, retourne nil).
 #   - SUBSTITUE : gsub (toutes occurrences). Substitute natif fait sub
 #     (première occurrence seulement).
-# Restent en lambda custom dans FormulaCalculationService#add_french_functions.
+# Restent en lambda custom dans FormulaLanguage.add_french_functions.
 {
   SI:           :if,
   SOMME:        :sum,

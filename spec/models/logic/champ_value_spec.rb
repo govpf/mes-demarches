@@ -183,7 +183,8 @@ describe Logic::ChampValue do
 
     context 'formule tdc (numeric)' do
       let(:tdc_type) { :formule }
-      let(:champ) { Champs::FormuleChamp.new(value: '42', stable_id: tdc.stable_id, dossier:) }
+      # pf: valeur donnée (dossier de test : sans marque, #value calculerait l’expression).
+      let(:champ) { Champs::FormuleChamp.new(value: '42', stable_id: tdc.stable_id, dossier:).mark_value_as_computed! }
 
       before { tdc.update_column(:options, tdc.options.merge('formule_output_type' => 'number')) }
 
@@ -196,7 +197,7 @@ describe Logic::ChampValue do
     context 'formule tdc (boolean)' do
       let(:tdc_type) { :formule }
       # pf: storage aligné avec Champs::BooleanChamp — "true"/"false"
-      let(:champ) { Champs::FormuleChamp.new(value: 'true', stable_id: tdc.stable_id, dossier:) }
+      let(:champ) { Champs::FormuleChamp.new(value: 'true', stable_id: tdc.stable_id, dossier:).mark_value_as_computed! }
 
       before { tdc.update_column(:options, tdc.options.merge('formule_output_type' => 'boolean')) }
 
@@ -206,7 +207,7 @@ describe Logic::ChampValue do
       end
 
       context 'with false value' do
-        let(:champ) { Champs::FormuleChamp.new(value: 'false', stable_id: tdc.stable_id, dossier:) }
+        let(:champ) { Champs::FormuleChamp.new(value: 'false', stable_id: tdc.stable_id, dossier:).mark_value_as_computed! }
 
         it { is_expected.to eq(false) }
       end

@@ -1,21 +1,29 @@
 # frozen_string_literal: true
 
-# pf: Recalcul ciblé des formules temporelles d'un dossier.
+# pf: points d'entrée du recalcul des formules d'un dossier.
 #
-# Deux familles de dépendances nécessitent des recalculs hors du flow normal
-# (le flow normal = cascade sur save d'un champ source) :
+# Chaque point d'entrée construit un périmètre (FormulaPass::Scope : raison,
+# formules, ligne) et une passe neuve (FormulaPass), qui calcule les formules
+# du périmètre dans l'ordre du graphe de la révision et enregistre chaque
+# résultat — formules-ligne des blocs répétables comprises.
 #
-#   1. **formule_deps['has_clock']** : formules qui utilisent AUJOURDHUI/MAINTENANT/
-#      AGE/EST_PASSEE/EST_FUTURE — leur valeur change avec le temps qui
-#      passe. Recalcul quotidien via Cron::RefreshClockDependentFormulasJob,
-#      scopé par état (brouillon → public+privé, actif non-brouillon →
-#      privé seulement).
-#
-#   2. **formule_deps['has_state']** : formules qui référencent les timestamps d'état
-#      du dossier ({dossier_depose_at}, {dossier_en_instruction_at}, etc.).
-#      Ces valeurs changent à chaque transition. Recalcul synchrone via
-#      les hooks after_commit_passer_en_*, sans distinction public/privé
-#      (la règle "si une source change, on recalcule" prime).
+# Déclencheurs (cascade explicite, cf. CLAUDE.md « Cascade des formules ») :
+#   - création / préremplissage : compute_initial_formulas (tout) ;
+#   - source modifiée : refresh_formulas_after (aval de la source, limité à
+#     sa ligne pour les formules-ligne ; ligne ajoutée ou supprimée : les
+#     formules-ligne du bloc et l'aval du bloc) ;
+#   - rebase, retour API Entreprise, fusion du tampon :
+#     compute_formulas_in_order (tout, ou les formules données) ;
+#   - formules à drapeau, avec leur aval :
+#       * formule_deps['has_clock'] (AUJOURDHUI/MAINTENANT/AGE/EST_PASSEE/
+#         EST_FUTURE) : recalcul quotidien via Cron::RefreshClockDependentFormulasJob,
+#         scopé par état (brouillon → public+privé, actif non-brouillon →
+#         privé seulement) ;
+#       * formule_deps['has_state'] (horodatages d'état {dossier_depose_at},
+#         {dossier_en_instruction_at}…) : recalcul synchrone sur changement
+#         d'horodatage (after_commit), sans distinction public/privé ;
+#       * formule_deps['has_identite'] : recalcul explicite après modification
+#         de l'identité du déclarant.
 module DossierFormulaRefreshConcern
   extend ActiveSupport::Concern
 
@@ -29,13 +37,21 @@ module DossierFormulaRefreshConcern
     # dossier_state_concern à chaque ajout d'un nouveau trigger. Filtré par
     # un changement effectif de timestamp d'état + présence d'au moins une
     # formule avec formule_deps['has_state'] = true.
+    #
+    # pf: une transition d'état fait plusieurs save! dans la même transaction
+    # et saved_change_to_attribute? ne décrit que le dernier : on mémorise donc
+    # au fil des enregistrements (after_save) qu'un horodatage d'état a changé,
+    # et l'after_commit lit ce drapeau. `on: :update` conservé : le drapeau
+    # n'est pas posé à la création (rien à recalculer, la création calcule).
+    after_save :remember_state_timestamp_change
     after_commit :refresh_state_dependent_formulas_if_needed, on: :update
+    after_rollback :forget_state_timestamp_change
   end
 
   # pf: Recalcule les formules avec formule_deps['has_state'] = true après une transition d'état.
-  # Appelée depuis les callbacks after_commit_passer_en_* de Dossier.
+  # Appelée par l'after_commit de ce concern (refresh_state_dependent_formulas_if_needed).
   def refresh_state_dependent_formulas
-    refresh_flagged_formulas('has_state')
+    run_formula_pass(:state, revision.formula_graph.flagged_with_downstream('has_state'))
   end
 
   # pf: Recalcule les formules qui référencent l'identité du déclarant
@@ -45,10 +61,7 @@ module DossierFormulaRefreshConcern
   # documentée dans CLAUDE.md. Les formules qui lisent ces formules (aval)
   # sont recalculées avec elles.
   def refresh_formulas_with_identite_dependents
-    matching = revision.formula_graph.flagged_with_downstream('has_identite')
-    return if matching.empty?
-
-    compute_formulas_in_order(only: matching.to_set)
+    run_formula_pass(:identite, revision.formula_graph.flagged_with_downstream('has_identite'))
   end
 
   # pf: Recalcule les formules avec formule_deps['has_clock'] = true selon le scope fourni.
@@ -56,7 +69,8 @@ module DossierFormulaRefreshConcern
   # scope: :private_only → annotations privées uniquement (pour dossiers
   # actifs déposés, où les formules publiques sont figées)
   def refresh_clock_dependent_formulas(scope: :all)
-    refresh_flagged_formulas('has_clock', private_only: scope == :private_only)
+    stable_ids = revision.formula_graph.flagged_with_downstream('has_clock', private_only: scope == :private_only)
+    run_formula_pass(:clock, stable_ids)
   end
 
   # pf: Recalcule les formules dépendant d'un champ source qui vient d'être
@@ -83,111 +97,61 @@ module DossierFormulaRefreshConcern
     # pf: Les champs formule eux-mêmes ne déclenchent pas de recalcul (anti-boucle)
     return if champ.type_de_champ.formule?
 
-    # pf: formules transitivement dépendantes, dans l'ordre de calcul du graphe
-    # (pas d'accès à project_champs).
-    dependent_stable_ids = graph.downstream_of([champ.stable_id])
-    # pf: Filtre privacy — les formules privées ne peuvent être écrites que sur
-    # main (cf. check_valid_stream_on_write?). Quand la source est sur
-    # user:buffer, on skip les formules privées : elles seront recalculées au
-    # moment où les changements sont committés vers main (dépôt / instruction).
-    if champ.stream != Champ::MAIN_STREAM && dependent_stable_ids.any?
-      dependent_stable_ids = dependent_stable_ids.reject { |sid| graph.node(sid).type_de_champ.private? }
+    if champ.type_de_champ.repetition?
+      # pf: ligne ajoutée ou supprimée — les formules-ligne du bloc (toutes ses
+      # lignes vivantes, pour créer celles d'une nouvelle ligne), l'aval du
+      # bloc et l'aval de ces formules-ligne.
+      row_formula_stable_ids = graph.row_formula_stable_ids(champ.stable_id)
+      stable_ids = row_formula_stable_ids + graph.downstream_of([champ.stable_id, *row_formula_stable_ids])
+      row_id = nil
+    else
+      # pf: formules transitivement dépendantes ; les formules-ligne limitées
+      # à la ligne de la source.
+      stable_ids = graph.downstream_of([champ.stable_id])
+      row_id = champ.row_id
     end
-    return if dependent_stable_ids.empty?
+    return if stable_ids.empty?
+    # pf: source sur un tampon et aval entièrement privé : la passe sauterait
+    # tout, inutile d'en construire une.
+    return if champ.stream != Champ::MAIN_STREAM && stable_ids.all? { graph.node(_1).type_de_champ.private? }
 
-    # pf: with_champ_stream propage le stream du champ source au dossier le
-    # temps de la cascade — tous les upserts de champs formule créés en
-    # cascade restent sur le même stream (cohérence avec
-    # check_valid_stream_on_write?).
+    # pf: with_champ_stream entoure la construction de la passe : elle lit les
+    # champs du flux de la source et y écrit. Sur un tampon, la passe saute les
+    # formules privées (écrites seulement sur main) : elles sont recalculées à
+    # la fusion du tampon (recompute_private_formulas).
     with_champ_stream(champ) do
-      compute_formulas_in_order(
-        seed_overrides: { champ.stable_id => champ.value },
-        only: dependent_stable_ids,
-        # pf: propagation du row_id de la source — limite le recalcul aux
-        # Champs formule de la même row (cas répétition) + ceux hors
-        # répétition. Évite de recalculer toutes les rows alors que seule
-        # celle de la source modifiée a été affectée.
-        row_id: champ.row_id
-      )
+      run_formula_pass(:source, stable_ids, row_id:, source_private: champ.type_de_champ.private?)
     end
+  ensure
+    # pf: la source a changé : la passe d'affichage mémorisée est périmée même
+    # quand il n'y a rien à écrire (sorties anticipées ci-dessus), par exemple
+    # sur un dossier de test où la valeur est calculée à l'affichage.
+    reset_formula_pass
   end
 
-  # pf: Méthode unique de recalcul des formules d'un dossier dans l'ordre
-  # topologique. L'ordre vient du graphe de dépendances de la révision
-  # (FormulaDependencyGraph) : formules publiques dans l'ordre des positions,
-  # chaque bloc déplié à sa place, puis annotations privées selon la même
-  # logique. La règle de visibilité des références (FormulaReferenceScope)
-  # garantit qu'au moment où on calcule une formule, toutes ses sources et
-  # formules amont sont déjà résolues.
-  #
-  # Les valeurs calculées sont accumulées dans `value_overrides` et lues par
-  # le service au calcul suivant — pas de relecture BDD par formule.
+  # pf: Recalcul des formules d'un dossier, dans l'ordre du graphe de la
+  # révision (FormulaDependencyGraph) : formules publiques dans l'ordre des
+  # positions, chaque bloc déplié à sa place, puis annotations privées. La
+  # passe (FormulaPass) garde chaque valeur calculée dans son accumulateur,
+  # lu au calcul suivant, et enregistre chaque résultat.
   #
   # Paramètres :
-  #   seed_overrides : Hash { stable_id => value } valeurs initiales. Typique :
-  #                    la nouvelle valeur d'un champ source qui vient d'être
-  #                    sauvegardée et qui a déclenché une cascade.
-  #   only           : nil (toutes les formules de la révision) ou Set/Array de
-  #                    stable_ids à recalculer (cascade ciblée).
-  #   persist        : true par défaut. Si false, retourne les valeurs sans
-  #                    toucher la BDD (mode "calcul pur" pour preview).
-  #   create_missing : true par défaut. Si false, on ne matérialise pas les
-  #                    champs formule absents en BDD — pertinent pour le calcul
-  #                    initial qui ne doit pas créer de champs si la création
-  #                    du dossier ne les a pas faits (sinon doublons avec les
-  #                    flux qui créent les champs après le dossier, comme
-  #                    certaines factories de tests).
-  #   row_id         : nil par défaut (= toutes les rows). Si non-nil, limite
-  #                    le recalcul aux Champs formule de cette row + ceux hors
-  #                    répétition. Utilisé par refresh_formulas_after pour ne
-  #                    recalculer que la row de la source modifiée (les autres
-  #                    rows ne sont pas affectées par la modif).
+  #   only         : nil (toutes les formules de la révision) ou liste de
+  #                  stable_ids à recalculer.
+  #   system_write : true pour le rebase (raison :rebase du périmètre).
   #
-  # Retourne : le hash overrides complet { stable_id => value } incluant
-  # les valeurs initiales et toutes les formules calculées. Permet à
-  # l'appelant d'enchaîner sans réinterroger la BDD.
-  def compute_formulas_in_order(seed_overrides: {}, only: nil, persist: true, create_missing: true, row_id: nil, system_write: false)
-    formula_tdcs = revision.formula_graph.formula_types_de_champ(only: only)
-    return seed_overrides.dup if formula_tdcs.empty?
-
-    overrides = seed_overrides.dup
-    # pf: le service lit @value_overrides par référence, donc les nouvelles
-    # entrées ajoutées au fil de l'itération sont visibles au calcul suivant.
-    service = FormulaCalculationService.new(self, value_overrides: overrides)
-
-    formula_tdcs.each do |tdc|
-      formule_champs_for_tdc(tdc, row_id: row_id).each do |formule_champ|
-        new_value = service.compute_value(formule_champ)
-        overrides[tdc.stable_id] = new_value
-        next unless persist
-
-        if formule_champ.persisted?
-          # pf: champ formule déjà en BDD — update direct, pas de cascade.
-          # update_columns met à jour value ET updated_at (cohérence pour les
-          # consommateurs basés sur updated_at, et pré-requis pour un futur
-          # cache "tdc.updated_at > champ.updated_at" en draft preview).
-          if formule_champ.read_attribute(:value) != new_value
-            formule_champ.update_columns(value: new_value, updated_at: Time.zone.now)
-          end
-        else
-          # pf: champ non persisté — création seulement si create_missing.
-          # Cas typique de création : rebase qui ajoute un nouveau TDC formule.
-          # Cas typique de skip : compute_initial_formulas qui tourne au
-          # after_commit du dossier mais n'a pas vocation à insérer des champs.
-          next unless create_missing
-          target = Dossier.no_touching do
-            with_champ_stream(formule_champ) do
-              send(:champ_upsert_by!, tdc, formule_champ.row_id, system_write: system_write)
-            end
-          end
-          if target.read_attribute(:value) != new_value
-            target.update_columns(value: new_value, updated_at: Time.zone.now)
-          end
-        end
-      end
+  # Retourne nil.
+  def compute_formulas_in_order(only: nil, system_write: false)
+    reason = if system_write
+      :rebase
+    elsif only
+      :targeted
+    else
+      :all
     end
+    return if only.nil? && !revision.formula_graph.any_formula?
 
-    overrides
+    run_formula_pass(reason, only&.to_a)
   end
 
   # pf: Calcul initial des formules d'un dossier — appel explicite depuis
@@ -206,7 +170,7 @@ module DossierFormulaRefreshConcern
   # services) qui prend le relais.
   def compute_initial_formulas
     return unless revision&.formula_graph&.any_formula?
-    compute_formulas_in_order
+    run_formula_pass(:initial, nil)
   rescue StandardError => e
     Rails.logger.error("[InitialFormulas] dossier=#{id} error=#{e.class}: #{e.message}")
   end
@@ -233,81 +197,116 @@ module DossierFormulaRefreshConcern
     end.uniq(&:public_id)
   end
 
+  # pf: champ formule projeté rattaché à l'instance du dossier qui le projette.
+  # Champ#dossier est un belongs_to inverse_of: false : un champ chargé par
+  # dossier.champs (Dossier.find, reload, jobs, mails) ne connaît pas cette
+  # instance. Champs::FormuleChamp#value s'appuie sur elle : passe mémorisée
+  # (une seule par dossier, pas de requête à la lecture) et garde de flux
+  # (tampon, « version d'origine »). Surcharge de la méthode upstream pour ne
+  # rien ajouter dans DossierChampsConcern#project_champ. Disparition bruyante :
+  # specs « #value sur un dossier chargé par Dossier.find » de formule_champ_spec
+  # (zéro requête, une seule passe, flux du tampon).
+  # Signature (...) : suit toute évolution de la signature upstream.
+  def project_champ(...) = super.tap { attach_formula_champ(_1) }
+
+  # pf: même rattachement pour les champs lus par les conditions de visibilité
+  # (ChampConditionalConcern#champs_for_condition), qui ne passent pas par
+  # project_champ : sans lui, une condition qui lit une formule d'un dossier sur
+  # le tampon la calcule avec les sources de main. Le résultat d'origine est un
+  # nouveau tableau à chaque appel, construit depuis l'index mémorisé
+  # champs_by_public_id : le parcours n'est refait que si l'index a changé.
+  # Disparition bruyante : spec « condition de visibilité lisant une formule,
+  # dossier de test sur le tampon usager » de formule_champ_spec.
+  def champs_by_public_id_for_conditions
+    champs = super
+    index = champs_by_public_id
+    unless index.equal?(@formula_champs_attached_index)
+      champs.each { attach_formula_champ(_1) }
+      @formula_champs_attached_index = index
+    end
+    champs
+  end
+
+  # pf: passe d'affichage mémorisée par le dossier, lue par
+  # Champs::FormuleChamp#value quand la valeur n'est pas figée. Calculée une
+  # fois par requête (au premier value_for), reconstruite si le dossier a
+  # changé de flux ou vidé son cache de champs (FormulaPass#stale? : une
+  # comparaison d'identité, appelée à chaque lecture).
+  #
+  # La péremption ne voit pas un champ dont seule la valeur a changé en place
+  # (même objet, même cache) : la fraîcheur repose sur refresh_formulas_after
+  # et les points d'entrée d'écriture, qui appellent reset_formula_pass.
+  def formula_pass
+    @formula_pass = nil if @formula_pass&.stale?
+    @formula_pass ||= FormulaPass.new(self)
+  end
+
+  # pf: oubli de la passe d'affichage mémorisée, appelé à la fin de chaque
+  # point d'entrée d'écriture : la lecture suivante recalcule avec les valeurs
+  # à jour.
+  def reset_formula_pass
+    @formula_pass = nil
+  end
+
+  # pf: recalcul des annotations privées (racines et formules-ligne), appelé :
+  #   - en fin de DossierChampsConcern#merge_buffer_champs, une fois les
+  #     sources d'un tampon promues sur main (tant que le dossier était sur le
+  #     tampon, la passe les a sautées) ;
+  #   - en fin de DossierCloneConcern#clone : Champ#clone ne copie pas la
+  #     valeur des champs privés, les formules privées arrivent vides.
+  def recompute_private_formulas
+    stable_ids = revision.formula_graph.private_formula_stable_ids
+    compute_formulas_in_order(only: stable_ids) if stable_ids.any?
+  end
+
   private
 
+  def attach_formula_champ(champ)
+    return unless champ.is_a?(Champs::FormuleChamp)
+
+    association = champ.association(:dossier)
+    association.target = self unless association.target.equal?(self)
+  end
+
+  def remember_state_timestamp_change
+    return if previously_new_record?
+
+    @state_timestamp_changed ||= STATE_TIMESTAMP_COLUMNS.any? { |col| saved_change_to_attribute?(col) }
+  end
+
+  def forget_state_timestamp_change
+    @state_timestamp_changed = false
+  end
+
+  # pf: filet : une erreur de recalcul ne casse ni la transition (déjà
+  # commitée) ni les after_commit suivants (courriels de décision).
   def refresh_state_dependent_formulas_if_needed
-    return unless STATE_TIMESTAMP_COLUMNS.any? { |col| saved_change_to_attribute?(col) }
+    changed = @state_timestamp_changed
+    @state_timestamp_changed = false
+    return unless changed
     return unless has_state_dependent_formula?
     refresh_state_dependent_formulas
+  rescue StandardError => e
+    Rails.logger.error("[FormulaRefresh] dossier=#{id} error=#{e.class}: #{e.message}")
+    Sentry.capture_exception(e, extra: { dossier_id: id })
   end
 
   def has_state_dependent_formula?
     revision.present? && revision.formula_graph.flagged('has_state').any?
   end
 
-  # pf: Recalcul des formules portant le drapeau `flag` (has_clock,
-  # has_state) et des formules qui les lisent (aval), dans l'ordre du graphe.
-  # Chaque valeur calculée est ajoutée à `overrides`, que le service lit par
-  # référence : l'aval lit la valeur fraîche de son amont. Utilise
-  # update_column pour éviter de déclencher les callbacks (pas de cascade
-  # parasite, pas de re-store via store_computed_value).
-  def refresh_flagged_formulas(flag, private_only: false)
-    graph = revision.formula_graph
-    stable_ids = graph.flagged_with_downstream(flag, private_only:)
-    return if stable_ids.empty?
+  # pf: une passe neuve par point d'entrée. stable_ids vide, ou dossier
+  # terminé figé pour ce périmètre (FormulaPass.frozen?) : rien à calculer,
+  # aucune passe construite.
+  def run_formula_pass(reason, stable_ids, row_id: nil, source_private: false)
+    return if stable_ids&.empty?
 
-    overrides = {}
-    service = FormulaCalculationService.new(self, value_overrides: overrides)
+    scope = FormulaPass::Scope.new(reason:, stable_ids:, row_id:, source_private:)
+    return if FormulaPass.frozen?(self, scope)
 
-    graph.formula_types_de_champ(only: stable_ids).each do |tdc|
-      formule_champs_for_tdc(tdc).each do |champ|
-        new_value = service.compute_value(champ)
-        # pf: pas d'override pour une formule-ligne (valeur propre à chaque
-        # ligne) : le service relit sa valeur dans la ligne de la formule qui la lit.
-        overrides[tdc.stable_id] = new_value unless graph.node(tdc.stable_id).level == :row
-        # pf: formule sans champ en base (ex. jamais matérialisée) : rien à écrire.
-        next unless champ.persisted?
-
-        champ.update_column(:value, new_value) if champ.value != new_value
-      rescue StandardError => e
-        Rails.logger.error("[FormulaRefresh] dossier=#{id} champ=#{champ.id} error=#{e.class}: #{e.message}")
-      end
-    end
-  end
-
-  def formule_champs_for_tdc(tdc, row_id: nil)
-    # pf: lookup direct sur la collection (Champs persistés ou in-memory du
-    # stream courant). Évite project_champs_*_all qui matérialiserait tous les
-    # TDC de la révision pour chaque appel — coût O(N TDC) × O(N formules)
-    # par cascade, alors qu'on n'a besoin que des Champs du tdc en cours.
-    #
-    # Filtre row_id : si row_id est passé (cascade depuis un Champ source
-    # dans une row), on garde les Champs de la même row + les Champs hors
-    # répétition (row_id=nil). Sans row_id (recalcul global, ex: rebase /
-    # merge / refresh_clock), on traite toutes les rows.
-    champs_for_tdc = champs.filter do |c|
-      c.stable_id == tdc.stable_id && c.stream == stream &&
-        (row_id.nil? || c.row_id == row_id || c.row_id.nil?)
-    end
-    return champs_for_tdc if champs_for_tdc.any?
-
-    # pf: aucun Champ persisté pour ce TDC. Pour permettre à
-    # compute_formulas_in_order de matérialiser le Champ via champ_upsert_by!
-    # (cas rebase d'une formule ajoutée à la révision, ou tout flow où le TDC
-    # formule existe sans son Champ), on retourne un Champ in-memory.
-    #
-    # Skip pour les TDC enfants d'une répétition : leur INSERT requiert un
-    # row_id (cf. check_valid_row_id_on_write?) qu'on n'a pas systématiquement
-    # ici. Conséquence : un rebase qui ajoute une formule en répétition ne
-    # crée pas les Champs formule pour les rows existantes — la formule reste
-    # vide jusqu'à la prochaine modif d'une source dans chaque row.
-    # TODO: gérer ce cas en itérant les rows existantes du parent répétition
-    # et en buildant un Champ formule par row.
-    return [] if tdc.child?(revision)
-
-    # Le build est forcément avec row_id=nil : on est par construction sur un
-    # TDC hors répétition (le return [] au-dessus filtre les enfants), et
-    # check_valid_row_id_on_write? exige row_id=nil pour les TDC hors répétition.
-    [tdc.build_champ(dossier: self, row_id: nil, stream: stream)]
+    FormulaPass.new(self).run(scope)
+    nil
+  ensure
+    reset_formula_pass
   end
 end

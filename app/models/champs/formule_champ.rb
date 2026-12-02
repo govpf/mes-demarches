@@ -7,36 +7,56 @@ class Champs::FormuleChamp < Champ
   # être nil (Dentaku silent fail) ou "" (résultat légitime), les deux
   # passent.
   #
-  # Calcul de la value : trois chemins, jamais déclenchés par la validation.
-  #   1. Création du dossier : appel explicite à dossier.compute_initial_formulas
-  #      depuis les controllers (Users::Dossiers#new_dossier, Commencer,
-  #      Api::Public::V1, ProcedureRevision#dossier_for_preview).
-  #   2. Modification d'un champ source : appel explicite à
-  #      dossier.refresh_formulas_after(champ) depuis les controllers HTTP
-  #      (users, instructeurs, champs/*), les mutations GraphQL (annotation*),
-  #      les services external_data (SIRET/RNA/référentiel/api_entreprise) et
-  #      les flux structurels (repetition_add_row / repetition_remove_row).
-  #      Pas de cascade implicite via callback — chaque site qui modifie une
-  #      source déclenche explicitement le recalcul (cf. CLAUDE.md).
-  #   3. Affichage en révision draft (preview admin) :
-  #      Dossier#project_champ → recompute en mémoire pour refléter les
-  #      modifications d'expression non encore propagées aux dossiers.
-  #
-  # compute_value_from_formula reste exposé car project_champ s'en sert
-  # pour le cas (3). Tous les autres flows passent par compute_formulas_in_order.
+  # pf: un seul chemin de calcul, la passe du dossier (FormulaPass) :
+  #   - écriture : les points d'entrée de DossierFormulaRefreshConcern
+  #     (création, source modifiée, rebase, état, horloge, identité…)
+  #     calculent et enregistrent ;
+  #   - lecture : #value rend la valeur en base quand elle est figée, sinon
+  #     la valeur calculée en mémoire par dossier.formula_pass (dossier de
+  #     test sur révision brouillon, champ pas encore enregistré, y compris
+  #     sur un dossier terminé). La validation ne calcule rien.
 
   def blank?
     value.blank? && type_de_champ.formule_expression.blank?
   end
 
-  def compute_value_from_formula
-    return '' if type_de_champ.formule_expression.blank?
-
-    begin
-      calculation_service = FormulaCalculationService.new(dossier)
-      calculation_service.compute_value(self)
-    rescue StandardError => e
-      "Erreur : #{e.message}"
+  # pf: § 6.3 du design doc 2026-11-27-formule-refonte-graphe-et-passe-design.md.
+  # La passe ne lit jamais cette méthode sur un champ formule (read_attribute).
+  def value
+    if formula_value_frozen?
+      # pf: un champ non enregistré n'a pas de valeur en base : jamais la valeur
+      # posée à sa construction (project_champ reprend celle de l'ancien type
+      # quand le type de champ a changé), sauf valeur posée par la passe.
+      return new_record? && !value_computed? ? nil : super
     end
+
+    dossier.formula_pass.value_for(self)
+  end
+
+  # pf: champ en mémoire portant une valeur posée par la passe (FormulaPass) :
+  # #value rend cette valeur telle quelle, sans rappeler la passe.
+  def mark_value_as_computed!
+    @value_computed = true
+    self
+  end
+
+  def value_computed? = @value_computed == true
+
+  private
+
+  # Valeur en base : posée par la passe, champ hors dossier ou hors révision,
+  # champ enregistré d'un dossier terminé (§ 6.4), vue « version d'origine »
+  # (flux user:history, du champ ou du dossier), archive history:<horodatage>,
+  # ou champ enregistré sur une révision publiée. Un champ non enregistré d'un
+  # dossier terminé est calculé à l'affichage, sans écriture (la tâche de
+  # rattrapage l'enregistre).
+  def formula_value_frozen?
+    return true if value_computed?
+    return true if dossier.nil? || dossier.revision.nil?
+    return true if dossier.termine? && persisted?
+    return true if Champ::USER_HISTORY_STREAM.in?([stream, dossier.stream])
+    return true if stream&.start_with?(Champ::HISTORY_STREAM)
+
+    persisted? && !dossier.revision.draft?
   end
 end
