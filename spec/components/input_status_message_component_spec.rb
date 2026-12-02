@@ -79,6 +79,19 @@ RSpec.describe Dsfr::InputStatusMessageComponent, type: :component do
       end
     end
 
+    # pf: DLNUF — PJ recopiée par un référentiel (prefilled) sans nature RIB : pas d'avertissement IBAN
+    context 'with a prefilled piece_justificative champ without RIB nature' do
+      let(:types_de_champ_public) { [{ type: :piece_justificative }] }
+
+      before { allow(champ).to receive(:prefilled?).and_return(true) }
+
+      it "renders only the prefilled message" do
+        expect(subject).to have_css(".fr-message--info", text: "Donnée remplie automatiquement.")
+        expect(subject).not_to have_css(".fr-message--warning")
+        expect(subject).not_to have_text("IBAN")
+      end
+    end
+
     context 'with piece_justificative champs (RIB)' do
       let(:types_de_champ_public) { [{ type: :piece_justificative, nature: 'RIB' }] }
       let(:state) { :idle }

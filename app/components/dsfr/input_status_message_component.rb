@@ -64,6 +64,9 @@ module Dsfr
           { state: :valid, text: t(".referentiel.success", value: @champ.value) }
         end
       when TypeDeChamp.type_champs[:piece_justificative]
+        # pf: une PJ préremplie (DLNUF) rend le champ statutable sans être un RIB analysé
+        return nil if !pjs_statut?
+
         value_json = @champ.value_json
         iban = value_json&.dig('rib', 'iban')
         bank_name = value_json&.dig('rib', 'bank_name')
