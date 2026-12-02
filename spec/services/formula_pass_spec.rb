@@ -147,20 +147,39 @@ describe FormulaPass do
     it 'continue après une référence introuvable' do
       pass, rechargé = passe_avec_taux('{tdc999999} * 2')
       expect(pass.value_for(formule(taux, on: rechargé))).to start_with('Erreur')
-      expect(pass.value_for(formule(total, on: rechargé))).to be_a(String)
+      # Taux en erreur se type à 0 : Montant = 0, Net = 1 par ligne, Total = 2.
+      expect(pass.value_for(formule(total, on: rechargé))).to eq('2')
       expect(pass.value_for(formule(constante, on: rechargé))).to eq('100')
     end
   end
 
-  it 'devient périmée quand le dossier change de flux ou vide son cache de champs' do
-    pass = described_class.new(dossier)
-    expect(pass.stale?).to be(false)
-    dossier.send(:reset_champs_cache)
-    expect(pass.stale?).to be(true)
+  describe '#stale?' do
+    it 'est fausse tant que le dossier ne change pas' do
+      expect(described_class.new(dossier).stale?).to be(false)
+    end
 
-    pass = described_class.new(dossier)
-    dossier.send(:with_stream, Champ::USER_BUFFER_STREAM) do
+    it 'devient vraie quand le dossier vide son cache de champs' do
+      pass = described_class.new(dossier)
+      dossier.send(:reset_champs_cache)
       expect(pass.stale?).to be(true)
     end
+
+    it 'devient vraie quand le dossier change de flux, cache de champs intact' do
+      pass = described_class.new(dossier)
+      allow(dossier).to receive(:stream).and_return(Champ::USER_BUFFER_STREAM)
+      expect(pass.stale?).to be(true)
+    end
+  end
+
+  it 'marque le champ porteur d’une formule amont lu par column.value' do
+    porteurs = []
+    allow_any_instance_of(Columns::ChampColumn).to receive(:value).and_wrap_original do |original, champ|
+      porteurs << champ if champ.is_a?(Champs::FormuleChamp)
+      original.call(champ)
+    end
+
+    expect(described_class.new(dossier).value_for(formule(annot))).to eq('282')
+    expect(porteurs).not_to be_empty
+    expect(porteurs).to all(satisfy(&:value_computed?))
   end
 end

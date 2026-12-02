@@ -117,9 +117,7 @@ class FormulaPass
     if node && path == :value
       # Une formule-ligne se lit sur la ligne courante, toute autre formule hors ligne.
       formula_row_id = node.level == :row ? row_id : nil
-      champ = node.type_de_champ.build_champ(dossier: @dossier, row_id: formula_row_id, stream: @stream)
-      champ.value = formula_value(node.type_de_champ, formula_row_id)
-      return column.value(champ)
+      return column.value(computed_value_holder(node.type_de_champ, formula_row_id))
     end
 
     champ = champ_at(column.stable_id, row_id) || champ_at(column.stable_id, nil)
@@ -133,6 +131,14 @@ class FormulaPass
     elsif column.is_a?(Columns::LinkedDropDownColumn)
       column.value(champ)
     end
+  end
+
+  # Champ en mémoire portant la valeur de la formule, marqué comme tel pour que
+  # sa lecture (column.value → champ.value) ne rappelle pas une passe.
+  def computed_value_holder(type_de_champ, row_id)
+    champ = type_de_champ.build_champ(dossier: @dossier, row_id:, stream: @stream)
+    champ.value = formula_value(type_de_champ, row_id)
+    champ.mark_value_as_computed!
   end
 
   def stored_value(key) = champ_at(*key)&.read_attribute(:value)

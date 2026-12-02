@@ -1114,11 +1114,10 @@ describe FormulaCalculationService do
       end
     end
 
-    # pf: non-régression — la valeur brute du champ source (sérialisation JSON
-    # compacte, posée en mémoire et non enregistrée) est lue par la passe dans
-    # les champs du dossier. Sans reparsing, CONTIENT renvoyait false alors que
-    # l'option était cochée.
-    describe 'valeur brute posée en mémoire sur le champ source' do
+    # pf: une valeur posée en mémoire sur un champ source, sans être
+    # enregistrée (ici la sérialisation JSON compacte d'un choix multiple),
+    # est visible par la passe, qui lit les champs du dossier.
+    describe 'valeur posée en mémoire, non enregistrée, sur un champ source : visible par la passe' do
       before do
         dossier.project_champs_public.find { _1.stable_id == moyens_tdc.stable_id }.value = '["Vélo","Bus"]'
       end

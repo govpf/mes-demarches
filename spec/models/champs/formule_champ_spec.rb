@@ -47,6 +47,16 @@ describe Champs::FormuleChamp do
     end
   end
 
+  describe '#value_computed?' do
+    let(:expression) { '1 + 1' }
+
+    it 'est faux par défaut et vrai après mark_value_as_computed!' do
+      expect(champ.value_computed?).to be(false)
+      expect(champ.mark_value_as_computed!).to be(champ)
+      expect(champ.value_computed?).to be(true)
+    end
+  end
+
   describe '#blank?' do
     context 'with computed value' do
       let(:expression) { '1 + 1' }

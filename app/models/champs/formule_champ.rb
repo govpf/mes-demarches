@@ -29,6 +29,15 @@ class Champs::FormuleChamp < Champ
     value.blank? && type_de_champ.formule_expression.blank?
   end
 
+  # pf: champ en mémoire portant une valeur posée par la passe (FormulaPass) :
+  # il rend cette valeur telle quelle (utilisé par #value à la tâche suivante).
+  def mark_value_as_computed!
+    @value_computed = true
+    self
+  end
+
+  def value_computed? = @value_computed == true
+
   def compute_value_from_formula
     return '' if type_de_champ.formule_expression.blank?
 
