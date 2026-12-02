@@ -111,10 +111,13 @@ Commit de devpf : $SHA
 Dossier à écrire : $DOSSIER
 Fiche du planificateur : $PLAN"
 
+# Les écritures GitHub sont refusées ; « gh release view » reste permis, la session en a besoin
+# pour lire les notes de la release upstream.
 commande=(timeout -k 60 "$CATCHUP_MAX_DUREE" "$CLAUDE_BIN" --print --model "$CATCHUP_MODEL" --session-id "$SID"
   --dangerously-skip-permissions
   --strict-mcp-config --mcp-config '{"mcpServers":{}}'
-  --disallowedTools "Bash(gh pr:*)" "Bash(gh issue:*)" "Bash(gh release:*)" "Bash(gh repo:*)"
+  --disallowedTools "Bash(gh pr:*)" "Bash(gh issue:*)" "Bash(gh repo:*)"
+    "Bash(gh release create:*)" "Bash(gh release edit:*)" "Bash(gh release delete:*)" "Bash(gh release upload:*)"
   -- "$INVITE")
 
 if [ "$DRY_RUN" = "1" ]; then
@@ -152,7 +155,7 @@ if [ -f "$SESSION_LOG" ]; then
 fi
 
 journal "Session de préparation $SID lancée (durée maximale $CATCHUP_MAX_DUREE)."
-DATABASE_URL="$CATCHUP_DATABASE_URL" "${commande[@]}" >> "$SESSION_LOG" 2>&1
+DATABASE_URL="$CATCHUP_DATABASE_URL" "${commande[@]}" >> "$SESSION_LOG" 2>&1 < /dev/null
 code=$?
 journal "Session terminée, code $code."
 
