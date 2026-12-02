@@ -131,6 +131,49 @@ done
 
 🛑 STOP utilisateur si une suppression suspecte est détectée.
 
+### 4d. Fusions sans conflit : symboles retirés par upstream
+
+Un fichier modifié des deux côtés peut fusionner sans conflit et casser quand même du code PF.
+Deux cas réels sur la PR #639 : la page des préférences de notification (le formulaire a
+changé de modèle sous un toggle PF) et le cron des instructeurs inactifs (il écrivait dans une
+colonne passée en `ignored_columns`).
+
+```bash
+BASE=$(git merge-base HEAD^1 $TARGET_TAG)   # avant commit : git merge-base HEAD $TARGET_TAG
+
+# 1. Fichiers modifiés des deux côtés et fusionnés sans conflit : relire le delta upstream
+comm -12 <(git diff --name-only $BASE HEAD^1 | sort) <(git diff --name-only $BASE $TARGET_TAG | sort) \
+  | grep -vE "^spec/|lock$"
+git diff -U2 $BASE $TARGET_TAG -- <fichier>
+
+# 2. Colonnes qu'upstream cesse de lire
+git diff $BASE $TARGET_TAG -- app/models | grep -A8 "^+.*ignored_columns"
+
+# 3. Méthodes, scopes et constantes supprimés ou renommés par upstream
+git diff $BASE $TARGET_TAG -- app lib | grep -E "^-\s*(def |scope :|[A-Z_]+ = )" | sort -u
+
+# 4. Pour CHAQUE nom relevé en 2 et 3 : ses usages côté PF
+grep -rn "<nom>" app lib config spec --include=*.rb --include=*.haml --include=*.erb
+```
+
+Un usage PF d'un symbole retiré = une adaptation à écrire (et à taguer `# pf:`), même si git
+n'a signalé aucun conflit.
+
+### 4e. Ligne PF non taguée : vérifier son origine avant de lui préférer upstream
+
+Une ligne PF sans tag `# pf:` n'est pas forcément un reste sans importance : ce peut être le
+backport d'un correctif upstream **postérieur** à la release qu'on intègre. Cas réel, PR #639 :
+`edit_footer_component.rb#show_for_user?`, où prendre la version de la release réintroduisait
+le bug que le backport corrigeait (bouton « Déposer les modifications » absent).
+
+```bash
+git log -3 --format='%h %ad %an %s' --date=short -S"<ligne PF>" -- <fichier>   # qui, quand
+git show upstream/main:<fichier> | grep -n "<ligne PF>"                         # upstream l'a-t-il adoptée ?
+```
+
+Si l'auteur est un développeur upstream ou si `upstream/main` porte déjà la ligne PF : garder
+le côté PF et le taguer `# pf: backport upstream <sha>`.
+
 ## 5. Audit migrations / MT
 
 ```bash

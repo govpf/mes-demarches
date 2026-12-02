@@ -280,3 +280,19 @@ Pour que `/md_release` puisse correctement agréger les MT à exécuter manuelle
 - [conflict-resolution-patterns.md](./conflict-resolution-patterns.md) — Patterns par type de fichier
 - [maintenance-task-decision.md](./maintenance-task-decision.md) — Arbre de décision pour chaque MT
 - [post-merge-audit.md](./post-merge-audit.md) — Checks avant push
+- [preparation.md](./preparation.md) — Consigne de la préparation quotidienne (session sans interface lancée par cron)
+
+## Préparation quotidienne (catchup)
+
+Chaque matin, `.claude/scripts/catchup/run.sh` prépare la prochaine release upstream, **une
+seule à la fois**, dans un clone dédié : fusion, résolutions, CI GitHub sur une branche
+`catchup/<release>`, puis un dossier d'arbitrage hors git. La session de préparation suit ce
+workflow jusqu'à l'audit, sans ses points d'arrêt : tout ce qui demanderait une validation est
+écrit dans le dossier.
+
+Le mainteneur reprend la main avec la commande **`/bump-matin`** : arbitrages, rapatriement de
+la branche sous `feature/bump-<release>`, puis reprise de ce workflow à l'étape 7 (rapport
+d'audit), avec tous ses points d'arrêt.
+
+Mise en place et paramètres : `.claude/scripts/catchup/install.sh` et `catchup.env`.
+Conception : `docs/superpowers/specs/2026-11-27-preparation-quotidienne-lot-upstream-design.md`.

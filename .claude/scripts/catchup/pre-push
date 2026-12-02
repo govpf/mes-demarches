@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Crochet pre-push du clone de préparation (catchup) : seules les branches catchup/* peuvent
+# être envoyées ou supprimées. Installé par install.sh dans .git/hooks/pre-push.
+#
+# git fournit sur l'entrée standard une ligne par référence :
+#   <ref locale> <sha local> <ref distante> <sha distant>
+# La décision porte sur la référence distante, donc une suppression est jugée comme un envoi.
+
+refus=0
+while read -r _ref_locale _sha_local ref_distante _sha_distant || [ -n "${ref_distante:-}" ]; do
+  [ -z "$ref_distante" ] && continue
+  case "$ref_distante" in
+    refs/heads/catchup/?*) ;;
+    *)
+      echo "pre-push (catchup) : envoi refusé vers $ref_distante — ce clone n'envoie que des branches catchup/*." >&2
+      refus=1
+      ;;
+  esac
+done
+exit "$refus"
