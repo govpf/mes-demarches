@@ -52,6 +52,19 @@ class CatchupTest < Minitest::Test
     assert_nil Catchup::Etat.lire(@chemin)
   end
 
+  # Un état qu'on ne peut pas lire (droits, répertoire) n'est PAS une absence d'état : le
+  # prendre pour tel ferait écraser un lot en cours d'arbitrage. L'erreur remonte.
+  def test_etat_illisible_leve_une_erreur
+    assert_raises(SystemCallError) { Catchup::Etat.lire(@dir) } # un répertoire : Errno::EISDIR
+  end
+
+  def test_cli_etat_illisible_sort_en_erreur_sans_trace
+    sortie, statut = cli('etat', '--etat', @dir)
+    refute statut.success?
+    assert_match(/état illisible/, sortie)
+    refute_match(/catchup\.rb:\d+:in/, sortie)
+  end
+
   def test_ecrire_puis_lire_rend_le_meme_etat
     Catchup::Etat.ecrire(@chemin, etat('pret'))
     assert_equal etat('pret'), Catchup::Etat.lire(@chemin)
@@ -137,6 +150,29 @@ class CatchupTest < Minitest::Test
     assert_equal [:preparer, 'nouvelle tentative'], decider(etat: etat('echec', tentatives:))
   end
 
+  # Une session lancée dont l'état est resté « preparation » a été interrompue (poste éteint,
+  # durée dépassée) : elle compte comme une tentative échouée.
+  def test_preparation_interrompue_aujourd_hui_n_est_pas_relancee
+    tentatives = [{ 'date' => AUJOURD_HUI.iso8601, 'devpf_sha' => 'aaa' }]
+    assert_equal [:sortir, "déjà tenté aujourd'hui"], decider(etat: etat('preparation', tentatives:))
+  end
+
+  def test_preparation_interrompue_hier_est_retentee
+    tentatives = [{ 'date' => '2026-12-01', 'devpf_sha' => 'aaa' }]
+    assert_equal [:preparer, 'nouvelle tentative'], decider(etat: etat('preparation', tentatives:))
+  end
+
+  def test_deux_preparations_interrompues_sur_le_meme_commit_arretent_les_tentatives
+    tentatives = [{ 'date' => '2026-11-30', 'devpf_sha' => 'aaa' }, { 'date' => '2026-12-01', 'devpf_sha' => 'aaa' }]
+    action, = decider(etat: etat('preparation', tentatives:))
+    assert_equal :sortir, action
+  end
+
+  # Un lot « pris en charge » dont la release a depuis été intégrée ne bloque pas la suite.
+  def test_lot_en_cours_abandonne_ne_bloque_pas_la_release_suivante
+    assert_equal [:preparer, 'nouveau lot'], decider(lot: 'suivant', etat: etat('en_cours', lot: 'L'))
+  end
+
   # --- poser
 
   def test_poser_cree_l_etat_et_horodate
@@ -205,6 +241,24 @@ class CatchupTest < Minitest::Test
                          '--fichiers-devpf', f_devpf, '--fichiers-lot', f_lot)
     assert statut.success?
     assert_equal "refaire\tdevpf a modifié 1 fichier(s) du lot", sortie.chomp
+  end
+
+  def test_cli_decider_accepte_le_lot_directement
+    sortie, statut = cli('decider', '--lot', '2026-01-07-01', '--etat', @chemin, '--devpf-sha', 'aaa')
+    assert statut.success?
+    assert_equal "preparer\tnouveau lot", sortie.chomp
+  end
+
+  def test_cli_decider_lot_vide_signifie_aucune_release
+    sortie, statut = cli('decider', '--lot', '', '--etat', @chemin, '--devpf-sha', 'aaa')
+    assert statut.success?
+    assert_equal "sortir\taucune release à intégrer", sortie.chomp
+  end
+
+  def test_cli_poser_accepte_preparation
+    _, statut = cli('poser', '--etat', @chemin, '--lot', 'L', '--valeur', 'preparation', '--tentative')
+    assert statut.success?
+    assert_equal 'preparation', Catchup::Etat.lire(@chemin)['etat']
   end
 
   def test_cli_decider_plan_sans_lot

@@ -6,7 +6,7 @@
 # Ce fichier est à la fois une bibliothèque (require) et une ligne de commande, utilisée par
 # le lanceur run.sh et par la commande /bump-matin :
 #
-#   catchup.rb decider --plan PLAN.json --etat ETAT.json --devpf-sha SHA
+#   catchup.rb decider (--lot RELEASE | --plan PLAN.json) --etat ETAT.json --devpf-sha SHA
 #                      [--fichiers-devpf F] [--fichiers-lot F]      → "action<TAB>raison"
 #   catchup.rb etat    --etat ETAT.json                             → l'état en JSON, ou {}
 #   catchup.rb poser   --etat ETAT.json --lot LOT --valeur VALEUR
@@ -25,14 +25,17 @@ require 'time'
 require 'fileutils'
 
 module Catchup
-  VALEURS = ['pret', 'partiel', 'echec', 'en_cours', 'rapatrie'].freeze
+  # preparation : une session tourne (ou a été interrompue) ; pret / partiel / echec : fin de session ;
+  # en_cours / rapatrie : le mainteneur a pris le lot en charge.
+  VALEURS = ['preparation', 'pret', 'partiel', 'echec', 'en_cours', 'rapatrie'].freeze
   MAX_ECHECS_PAR_COMMIT = 2
 
   module Etat
     module_function
 
-    # nil si le fichier est absent, vide, illisible ou n'est pas un objet JSON :
-    # un état abîmé se traite comme une absence d'état, jamais comme une erreur.
+    # nil si le fichier est absent, vide ou n'est pas un objet JSON : un état abîmé se traite
+    # comme une absence d'état. Un fichier qu'on ne peut pas LIRE (droits, répertoire) lève en
+    # revanche une erreur : le lanceur doit alors s'arrêter sans toucher au clone.
     def lire(chemin)
       contenu = JSON.parse(File.read(chemin))
       contenu.is_a?(Hash) ? contenu : nil
@@ -75,7 +78,7 @@ module Catchup
       [:refaire, "devpf a modifié #{communs.size} fichier(s) du lot"]
     elsif tentatives.count { _1['devpf_sha'] == devpf_sha } >= MAX_ECHECS_PAR_COMMIT
       [:sortir, 'deux échecs sur ce lot, en attente du mainteneur']
-    else
+    else # echec, ou preparation restée en l'état : la session a été interrompue
       [:preparer, 'nouvelle tentative']
     end
   end
@@ -126,7 +129,10 @@ module Catchup
 
     case commande
     when 'decider'
-      action, raison = decider(lot: prochain_lot(o.fetch(:plan)), etat: Etat.lire(o.fetch(:etat)),
+      # --lot vide = aucune release à intégrer ; à défaut de --lot, le lot est lu dans le plan
+      lot = o.key?(:lot) ? o[:lot].to_s.strip : prochain_lot(o.fetch(:plan))
+      lot = nil if lot.to_s.empty?
+      action, raison = decider(lot:, etat: Etat.lire(o.fetch(:etat)),
                                devpf_sha: o.fetch(:devpf_sha), fichiers_devpf: lire_liste(o[:fichiers_devpf]),
                                fichiers_lot: lire_liste(o[:fichiers_lot]), aujourd_hui: Date.today)
       puts "#{action}\t#{raison}"
@@ -142,6 +148,9 @@ module Catchup
   rescue KeyError, ArgumentError, OptionParser::ParseError => e
     warn "catchup.rb #{commande} : #{e.message}"
     exit 2
+  rescue SystemCallError => e
+    warn "catchup.rb #{commande} : état illisible (#{e.message})"
+    exit 3
   end
 end
 

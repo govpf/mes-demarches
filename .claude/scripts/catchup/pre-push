@@ -7,7 +7,7 @@
 # La décision porte sur la référence distante, donc une suppression est jugée comme un envoi.
 
 refus=0
-while read -r _ref_locale _sha_local ref_distante _sha_distant; do
+while read -r _ref_locale _sha_local ref_distante _sha_distant || [ -n "${ref_distante:-}" ]; do
   [ -z "$ref_distante" ] && continue
   case "$ref_distante" in
     refs/heads/catchup/?*) ;;

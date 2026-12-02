@@ -4,8 +4,9 @@ Tu es lancé par `run.sh` (cron), sans personne devant l'écran, dans le **clone
 Ton travail : préparer l'intégration d'**une seule** release upstream et laisser un **dossier
 d'arbitrage** que le mainteneur lira le matin avec `/bump-matin`. Tu prépares, il décide.
 
-L'invite te donne : la release, la branche `catchup/<release>`, le commit de `devpf`, le chemin
-du dossier à écrire et celui de la fiche du planificateur (`plan.json`).
+L'invite te donne : la release, la dernière release déjà intégrée, la branche
+`catchup/<release>`, le commit de `devpf`, le chemin du dossier à écrire et celui de la fiche du
+planificateur (`plan.json`).
 
 ## Règles de la session
 
@@ -22,7 +23,10 @@ du dossier à écrire et celui de la fiche du planificateur (`plan.json`).
 - Si le temps manque ou si tu es bloqué, arrête-toi proprement et écris un dossier
   `État : partiel` qui dit ce qui est fait et ce qui reste. Un dossier partiel vaut mieux
   qu'une session interrompue sans trace.
-- **Écris le dossier en dernier, d'un seul tenant** : un dossier présent doit être complet.
+- **Le dossier s'écrit deux fois, chaque fois d'un seul tenant** : une première version
+  complète marquée `État : partiel` juste avant l'envoi en CI (étape 8), puis la version
+  définitive à la fin (étape 9). Ainsi, si la session est coupée pendant l'attente de la CI, le
+  travail fait n'est pas perdu.
 
 ## Déroulé
 
@@ -83,14 +87,20 @@ merge au rapatriement.
 
 ### 8. CI GitHub
 
+Avant d'envoyer, écris le dossier complet avec `État : partiel` et, dans « Vérifications »,
+« CI lancée, verdict en attente ».
+
 ```bash
-git push origin catchup/<release>
+# --force-with-lease : une préparation précédente de la même release peut déjà exister à distance
+git push --force-with-lease origin catchup/<release>
 sleep 30
-gh run list --repo govpf/mes-demarches --branch catchup/<release> --workflow ci.yml --limit 1 --json databaseId,status,conclusion,url
-gh run watch <id> --repo govpf/mes-demarches --exit-status --interval 60
+# --commit : ne jamais lire le run d'un envoi précédent (annulé par le nouveau)
+gh run list --repo govpf/mes-demarches --branch catchup/<release> --workflow ci.yml \
+  --commit "$(git rev-parse HEAD)" --limit 1 --json databaseId,status,conclusion,url
+timeout 45m gh run watch <id> --repo govpf/mes-demarches --exit-status --interval 60
 ```
 
-- Attente : **45 minutes au plus**.
+- Attente : **45 minutes au plus**, bornée par `timeout` (code de sortie 124 = pas de verdict).
 - Échec : `gh run view <id> --repo govpf/mes-demarches --log-failed`, puis analyse **chaque**
   spec en échec.
   - Instabilité connue : le job « (slow, dep) unit tests ». Relance-le une fois
@@ -98,13 +108,14 @@ gh run watch <id> --repo govpf/mes-demarches --exit-status --interval 60
   - Échec lié à la release et de cause technique : corrige, commit `merge-fix:`, nouvel envoi.
   - Échec qui demande un choix : verse-le aux « Décisions à prendre ».
 - **Deux tours de correction au plus.** Au-delà, le dossier dit ce qui reste rouge.
-- Pas de verdict au bout de l'attente (run annulé, jamais démarré, trop long) :
-  `État : partiel`, avec le lien du run.
+- Pas de verdict au bout de l'attente (run annulé, jamais démarré, trop long) : le dossier
+  reste `État : partiel`, mis à jour avec le lien du run et ce qui reste à faire.
 
 ### 9. Dossier
 
-Écris le fichier indiqué par l'invite, avec exactement cette structure. La deuxième ligne est
-lue par le lanceur : elle vaut `État : prêt` ou `État : partiel`, sans rien d'autre.
+Réécris le fichier indiqué par l'invite, avec exactement cette structure. La deuxième ligne est
+lue par le lanceur : elle vaut `État : prêt` ou `État : partiel`, sans rien d'autre (pas de gras,
+pas de texte après).
 
 ```markdown
 # Release <release> — dossier d'arbitrage

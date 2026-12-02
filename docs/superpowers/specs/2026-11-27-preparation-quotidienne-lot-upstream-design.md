@@ -133,8 +133,14 @@ pas de référence en dur au dépôt de travail en dehors du lien vers `.env`.
 
 Il décide en shell, sans appeler Claude :
 
-1. Verrou : si une préparation tourne déjà, sortir.
-2. Mettre à jour le clone (`fetch` d'`origin` et d'`upstream`, avec les tags).
+0. Vérifier que les outils sont joignables (cron ne fournit que `/usr/bin:/bin` ; les
+   dossiers de ruby, bundle, bun, node sont relevés à l'installation dans `CATCHUP_PATH`).
+1. Verrou tenu par le noyau (`flock`) : si une préparation tourne déjà, sortir. Il est libéré
+   à la mort du processus, donc jamais orphelin.
+2. Mettre à jour les références du clone (`fetch` d'`origin` et d'`upstream`, avec les tags),
+   **sans toucher à son arbre de travail**. L'arbre n'est remis au propre qu'après la
+   décision, et seulement pour préparer : tant que la décision est « sortir », rien n'est
+   modifié dans le clone. Si l'état ne peut pas être lu, le lanceur s'arrête.
 3. Calculer le prochain lot avec le planificateur (`--pf-ref origin/devpf`, sortie JSON).
    S'il n'y a plus de release à intégrer, sortir.
 4. Lire l'état (`~/.claude/scheduler/state/upstream-catchup/etat.json`) :
@@ -158,8 +164,9 @@ Il décide en shell, sans appeler Claude :
 6. Écrire l'état final : `pret`, `partiel` ou `echec`, avec le chemin du dossier et du
    journal.
 
-États d'un lot dans `etat.json` : `pret`, `partiel`, `echec` (posés par le lanceur), puis
-`en_cours` et `rapatrie` (posés par la commande du matin). L'état disparaît de lui-même
+États d'un lot dans `etat.json` : `preparation` (une session tourne, ou a été interrompue),
+`pret`, `partiel`, `echec` (posés par le lanceur), puis `en_cours` et `rapatrie` (posés par la
+commande du matin). L'état disparaît de lui-même
 quand le planificateur ne propose plus ce lot, c'est-à-dire quand il est dans `devpf`.
 
 Le « lot suivant seulement après merge du précédent » ne demande aucune logique à part :
@@ -220,7 +227,9 @@ La branche `catchup/*` est publique (arbitrages provisoires, identité de prépa
 La commande du matin la supprime du dépôt distant une fois la PR définitive ouverte.
 
 Si le lot est trop lourd pour le temps imparti, la session s'arrête proprement et rend un
-dossier **partiel** qui dit ce qui est fait et ce qui reste.
+dossier **partiel** qui dit ce qui est fait et ce qui reste. Pour qu'une coupure pendant
+l'attente de la CI ne fasse pas perdre le travail, le dossier est écrit une première fois,
+complet et marqué partiel, juste avant l'envoi en CI, puis réécrit à la fin.
 
 ### 4. Dossier d'arbitrage
 
@@ -247,13 +256,17 @@ Commande de projet `/bump-matin`, lancée dans le dépôt de travail.
   partiel, dossier périmé, échec de la préparation (avec le journal).
 - Dossier prêt : présente les décisions à prendre et les pose une à une. Applique les
   réponses dans le clone, relance les specs concernées.
-- Passe le lot à `en_cours` dès la première réponse : le lanceur ne touche plus au clone.
+- Passe le lot à `en_cours` avant toute écriture dans le clone et avant la première
+  question : le lanceur ne touche plus au clone.
+- Si une préparation est en train de tourner (verrou tenu), le dit et s'arrête.
 - Dossier périmé : le dit, et propose soit d'attendre la préparation du lendemain, soit de le traiter
   tout de suite en fusionnant `devpf` dans la branche de préparation.
-- Rapatrie ensuite le résultat dans le dépôt de travail par un `fetch` depuis le clone,
-  sous son nom définitif `feature/bump-<release>`,
-  et passe le lot à `rapatrie`. À partir de là, tout correctif se fait dans le dépôt de
-  travail ; le clone ne sert plus pour ce lot.
+- Rapatrie ensuite le résultat par un `fetch` depuis le clone, sous son nom définitif
+  `feature/bump-<release>`, **dans un worktree dédié** : les fichiers en cours du dépôt de
+  travail ne sont jamais modifiés. Le rapatriement refuse une branche préparée qui ne contient
+  pas le `devpf` du moment (sinon le commit de merge annulerait en silence les commits arrivés
+  entre-temps). Le lot passe à `rapatrie` ; tout correctif se fait ensuite dans ce worktree,
+  le clone ne sert plus pour ce lot.
 - **Historique publié** : la branche définitive ne garde pas les tâtonnements de la préparation.
   Elle porte si possible un seul commit de merge, dont l'arbre est celui obtenu après
   arbitrages ; les adaptations PF sont listées dans le texte de la PR. Des commits

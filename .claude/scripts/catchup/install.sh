@@ -23,6 +23,19 @@ if [ ! -f "$CATCHUP_INSTALL_DIR/catchup.env" ]; then
 else
   echo "catchup.env existe déjà, conservé."
 fi
+# cron ne fournit que /usr/bin:/bin. On note ici où se trouvent les outils dans le shell qui
+# lance l'installation (rbenv, bun, nvm…), pour que le lanceur les retrouve.
+if ! grep -q '^CATCHUP_PATH=' "$CATCHUP_INSTALL_DIR/catchup.env"; then
+  chemins=""
+  for outil in ruby bundle rbenv bun node gh claude; do
+    emplacement="$(command -v "$outil" 2>/dev/null || true)"
+    [ -n "$emplacement" ] || { echo "ATTENTION : « $outil » introuvable dans ce shell." >&2; continue; }
+    dossier="$(dirname "$emplacement")"
+    case ":$chemins:" in *":$dossier:"*) ;; *) chemins="${chemins:+$chemins:}$dossier" ;; esac
+  done
+  printf '\n# Dossiers des outils, ajoutés en tête du PATH par run.sh (relevés par install.sh)\nCATCHUP_PATH="%s"\n' "$chemins" >> "$CATCHUP_INSTALL_DIR/catchup.env"
+  echo "CATCHUP_PATH renseigné : $chemins"
+fi
 # shellcheck source=/dev/null
 source "$CATCHUP_INSTALL_DIR/catchup.env"
 mkdir -p "$CATCHUP_STATE_DIR" "$CATCHUP_LOG_DIR"
