@@ -292,6 +292,7 @@ describe FormulaPass, 'sur un dossier terminé' do
         { type: :formule, libelle: 'Bonus' },
         { type: :formule, libelle: 'Délai' },
         { type: :formule, libelle: 'Année' },
+        { type: :formule, libelle: 'Identité' },
       ])
   end
   let(:revision) { procedure.active_revision }
@@ -304,6 +305,7 @@ describe FormulaPass, 'sur un dossier terminé' do
   let(:bonus) { tdc('Bonus') }
   let(:delai) { tdc('Délai') }
   let(:annee) { tdc('Année') }
+  let(:identite) { tdc('Identité') }
 
   def set_expression(type_de_champ, expression)
     expr, _ = FormulaExpressionService.convert_to_stable_ids(expression, revision)
@@ -321,7 +323,8 @@ describe FormulaPass, 'sur un dossier terminé' do
     set_expression(bonus, '{Note} + {Double}')
     set_expression(delai, 'ANNEE({dossier_processed_at})')
     set_expression(annee, 'ANNEE(AUJOURDHUI())')
-    created = create(:dossier, :accepte, procedure:)
+    set_expression(identite, 'CONCATENER("Bonjour ", {entreprise_raison_sociale})')
+    created = create(:dossier, :accepte, :with_entreprise, procedure:)
     remplir(created, source, 5)
     remplir(created, note, 1)
     created.compute_formulas_in_order(system_write: true)
@@ -363,13 +366,16 @@ describe FormulaPass, 'sur un dossier terminé' do
     expect(en_base(double)).to eq('10')
   end
 
-  it 'ignore l’horloge et l’identité' do
-    expect {
-      travel_to(Time.zone.local(2031, 1, 2)) do
-        recharger.refresh_clock_dependent_formulas(scope: :all)
-        recharger.refresh_formulas_with_identite_dependents
-      end
-    }.not_to change { Champ.where(dossier_id: dossier.id).pluck(:value).sort }
+  it 'ignore l’horloge' do
+    expect(en_base(annee)).to eq(Time.zone.today.year.to_s)
+    travel_to(Time.zone.local(2031, 1, 2)) { recharger.refresh_clock_dependent_formulas(scope: :all) }
+    expect(en_base(annee)).to eq(Time.zone.today.year.to_s)
+  end
+
+  it 'ignore l’identité' do
+    Champ.where(dossier_id: dossier.id, stable_id: identite.stable_id).update_all(value: 'Bonjour ANCIEN')
+    recharger.refresh_formulas_with_identite_dependents
+    expect(en_base(identite)).to eq('Bonjour ANCIEN')
   end
 
   it 'calcule encore à la transition d’état' do
@@ -377,10 +383,6 @@ describe FormulaPass, 'sur un dossier terminé' do
     autre.compute_formulas_in_order
     travel_to(Time.zone.local(2030, 3, 1)) do
       autre.accepter!(instructeur: create(:instructeur), motivation: 'ok')
-      # pf: le dossier est déjà terminé quand le recalcul d'état s'exécute. Appel
-      # explicite : l'after_commit ne voit pas le changement de processed_at
-      # (la dernière sauvegarde de la transition ne le modifie pas).
-      autre.refresh_state_dependent_formulas
     end
     expect(en_base(delai, de: autre)).to eq('2030')
   end

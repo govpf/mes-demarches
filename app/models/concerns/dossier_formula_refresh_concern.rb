@@ -37,7 +37,15 @@ module DossierFormulaRefreshConcern
     # dossier_state_concern à chaque ajout d'un nouveau trigger. Filtré par
     # un changement effectif de timestamp d'état + présence d'au moins une
     # formule avec formule_deps['has_state'] = true.
+    #
+    # pf: une transition d'état fait plusieurs save! dans la même transaction
+    # et saved_change_to_attribute? ne décrit que le dernier : on mémorise donc
+    # au fil des enregistrements (after_save) qu'un horodatage d'état a changé,
+    # et l'after_commit lit ce drapeau. `on: :update` conservé : le drapeau
+    # n'est pas posé à la création (rien à recalculer, la création calcule).
+    after_save :remember_state_timestamp_change
     after_commit :refresh_state_dependent_formulas_if_needed, on: :update
+    after_rollback :forget_state_timestamp_change
   end
 
   # pf: Recalcule les formules avec formule_deps['has_state'] = true après une transition d'état.
@@ -105,7 +113,10 @@ module DossierFormulaRefreshConcern
     return if stable_ids.empty?
     # pf: source sur un tampon et aval entièrement privé : la passe sauterait
     # tout, inutile d'en construire une.
-    return if champ.stream != Champ::MAIN_STREAM && stable_ids.all? { graph.node(_1).type_de_champ.private? }
+    if champ.stream != Champ::MAIN_STREAM && stable_ids.all? { graph.node(_1).type_de_champ.private? }
+      reset_formula_pass
+      return
+    end
 
     # pf: with_champ_stream entoure la construction de la passe : elle lit les
     # champs du flux de la source et y écrit. Sur un tampon, la passe saute les
@@ -193,8 +204,20 @@ module DossierFormulaRefreshConcern
 
   private
 
+  def remember_state_timestamp_change
+    return if previously_new_record?
+
+    @state_timestamp_changed ||= STATE_TIMESTAMP_COLUMNS.any? { |col| saved_change_to_attribute?(col) }
+  end
+
+  def forget_state_timestamp_change
+    @state_timestamp_changed = false
+  end
+
   def refresh_state_dependent_formulas_if_needed
-    return unless STATE_TIMESTAMP_COLUMNS.any? { |col| saved_change_to_attribute?(col) }
+    changed = @state_timestamp_changed
+    @state_timestamp_changed = false
+    return unless changed
     return unless has_state_dependent_formula?
     refresh_state_dependent_formulas
   end

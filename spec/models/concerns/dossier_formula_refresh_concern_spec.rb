@@ -149,6 +149,41 @@ describe DossierFormulaRefreshConcern do
     end
   end
 
+  # pf: une transition d'état fait plusieurs save! dans la même transaction ;
+  # le recalcul des formules d'état doit quand même avoir lieu à la clôture.
+  describe 'recalcul des formules d’état à la clôture' do
+    let(:procedure) {
+      create(:procedure, :published, types_de_champ_private: [{ type: :formule, libelle: 'Délai' }])
+    }
+    let(:delai_tdc) { revision.types_de_champ.find { _1.libelle == 'Délai' } }
+    let(:dossier) { create(:dossier, :with_entreprise, :en_instruction, procedure:) }
+    let(:instructeur) { create(:instructeur) }
+
+    before do
+      set_expression(delai_tdc, 'ANNEE({dossier_processed_at})')
+      dossier.compute_formulas_in_order
+    end
+
+    {
+      accepter!: 'accepter!',
+      refuser!: 'refuser!',
+      classer_sans_suite!: 'classer_sans_suite!',
+    }.each do |transition, label|
+      it "calcule la formule d'état avec #{label}, sans appel explicite" do
+        travel_to(Time.zone.local(2030, 3, 1)) do
+          dossier.public_send(transition, instructeur:, motivation: 'ok')
+        end
+        expect(value_of(delai_tdc)).to eq('2030')
+      end
+    end
+
+    it 'ne laisse pas le drapeau fuir sur un enregistrement sans rapport' do
+      dossier.accepter!(instructeur:, motivation: 'ok')
+      expect(dossier).not_to receive(:refresh_state_dependent_formulas)
+      dossier.update!(hidden_by_user_at: Time.zone.now)
+    end
+  end
+
   # pf: une formule à drapeau (horloge, état, identité) recalculée hors cascade
   # doit entraîner les formules qui la lisent, dans l'ordre du graphe (D3).
   describe 'aval des formules à drapeau' do
