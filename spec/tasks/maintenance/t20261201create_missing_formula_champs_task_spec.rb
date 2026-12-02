@@ -99,7 +99,54 @@ module Maintenance
 
     it 'est sans effet à la seconde exécution' do
       described_class.process(en_construction)
-      expect { described_class.process(Dossier.find(en_construction.id)) }.not_to change(Champ, :count)
+      avant = Champ.order(:id).pluck(:id, :value, :updated_at)
+      described_class.process(Dossier.find(en_construction.id))
+      expect(Champ.order(:id).pluck(:id, :value, :updated_at)).to eq(avant)
+    end
+
+    it 'ne réécrit pas une formule existante d’un dossier accepté, même différente du calcul' do
+      accepte.send(:champ_upsert_by!, total, nil, system_write: true).update_columns(value: '999')
+      described_class.process(Dossier.find(accepte.id))
+      expect(en_base(total, dossier: accepte)).to eq('999')
+    end
+
+    it 'refuse un rattrapage hors du flux principal' do
+      en_construction.with_update_stream(en_construction.user) do
+        expect { FormulaPass.new(en_construction).backfill_missing_formulas(written_at: depose_le) }.to raise_error(ArgumentError)
+      end
+    end
+
+    it 'exclut aussi les révisions brouillon de démarches supprimées' do
+      sur_brouillon.procedure.discard!
+      expect(described_class.collection).to contain_exactly(en_construction, accepte)
+    end
+
+    context 'avec une source modifiée sur le tampon usager' do
+      let(:premiere_ligne) { en_construction.repetition_row_ids(bloc).first }
+
+      def en_base_flux(type_de_champ, row_id, stream)
+        Champ.find_by(dossier: en_construction, stable_id: type_de_champ.stable_id, row_id:, stream:)&.read_attribute(:value)
+      end
+
+      before do
+        en_construction.with_update_stream(en_construction.user) do
+          en_construction.champ_for_update(prix, row_id: premiere_ligne, updated_by: 'test').update!(value: '50')
+        end
+      end
+
+      it 'rejoue la cascade sur le tampon, que la fusion promeut' do
+        dossier = Dossier.find(en_construction.id)
+        expect { described_class.process(dossier) }
+          .not_to change { en_construction.reload.attributes.slice('updated_at', 'last_champ_updated_at') }
+
+        expect(champs_de(en_construction, montant).pluck(:value).sort).to eq(['20', '40'])
+        expect(en_base_flux(montant, premiere_ligne, Champ::USER_BUFFER_STREAM)).to eq('100')
+        expect(en_base_flux(total, nil, Champ::USER_BUFFER_STREAM)).to eq('140')
+
+        Dossier.find(en_construction.id).merge_user_buffer_stream!
+        expect(en_base_flux(montant, premiere_ligne, Champ::MAIN_STREAM)).to eq('100')
+        expect(en_base_flux(total, nil, Champ::MAIN_STREAM)).to eq('140')
+      end
     end
 
     it 'exclut les dossiers sur révision brouillon' do

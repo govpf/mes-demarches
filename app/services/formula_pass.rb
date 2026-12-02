@@ -25,9 +25,10 @@ class FormulaPass
   # - reason : pourquoi on calcule (SCOPE_REASONS) ;
   # - stable_ids : nil (toutes les formules) ou liste de formules ;
   # - row_id : nil (toutes les lignes vivantes) ou la ligne de la source ;
-  # - source_private : la source modifiée est une annotation privée.
-  Scope = Data.define(:reason, :stable_ids, :row_id, :source_private) do
-    def initialize(reason:, stable_ids: nil, row_id: nil, source_private: false)
+  # - source_private : la source modifiée est une annotation privée ;
+  # - written_at : date des champs créés (raison :backfill seulement).
+  Scope = Data.define(:reason, :stable_ids, :row_id, :source_private, :written_at) do
+    def initialize(reason:, stable_ids: nil, row_id: nil, source_private: false, written_at: nil)
       raise ArgumentError, "raison de recalcul inconnue : #{reason.inspect}" unless SCOPE_REASONS.include?(reason)
 
       super
@@ -62,7 +63,9 @@ class FormulaPass
       next if node.type_de_champ.private? && @stream != Champ::MAIN_STREAM
 
       row_ids_in_scope(node, scope.row_id).each do |row_id|
-        compute_and_store(node.type_de_champ, row_id, scope.reason)
+        next if scope.reason == :backfill && stored_champs.key?(node.type_de_champ.public_id(row_id))
+
+        compute_and_store(node.type_de_champ, row_id, scope.reason, written_at: scope.written_at)
       end
     end
     self
@@ -70,26 +73,17 @@ class FormulaPass
 
   # pf: rattrapage. Crée, sur le flux principal, le champ de chaque formule
   # (ou de chaque ligne vivante d'une formule-ligne) sans champ enregistré,
-  # daté de written_at (created_at et updated_at). Ne modifie aucun champ
+  # daté de written_at (created_at et updated_at), par #run (périmètre
+  # :backfill, qui saute les champs existants). Ne modifie aucun champ
   # existant (dont la valeur en base sert d'amont aux formules créées) ;
   # n'altère ni updated_at ni last_champ_updated_at du dossier. Rend le
   # nombre de champs créés.
   def backfill_missing_formulas(written_at:)
-    existing = @dossier.champs.filter { _1.stream == Champ::MAIN_STREAM }.map(&:public_id).to_set
-    created = 0
+    raise ArgumentError, "le rattrapage ne s'exécute que sur le flux principal" unless @stream == Champ::MAIN_STREAM
 
-    @dossier.with_main_stream do
-      @graph.formula_stable_ids.each do |stable_id|
-        type_de_champ = @graph.node(stable_id).type_de_champ
-        row_ids_in_scope(@graph.node(stable_id), nil).each do |row_id|
-          next if existing.include?(type_de_champ.public_id(row_id))
-
-          compute_and_store(type_de_champ, row_id, :backfill, written_at:)
-          created += 1
-        end
-      end
-    end
-    created
+    @backfilled = 0
+    run(Scope.new(reason: :backfill, written_at:))
+    @backfilled
   end
 
   # Valeur au format enregistré de la formule pour formule_champ.row_id.
@@ -206,9 +200,20 @@ class FormulaPass
   # (raison :backfill), le champ créé porte cette date en created_at et
   # updated_at.
   def store(type_de_champ, row_id, value, touch:, written_at: nil)
-    champ = stored_champs[type_de_champ.public_id(row_id)] || create_champ(type_de_champ, row_id)
+    champ = stored_champs[type_de_champ.public_id(row_id)]
+    unless champ
+      avant = Time.zone.now
+      champ = create_champ(type_de_champ, row_id)
+      # champ_upsert_by! sauvegarde une seconde fois le champ créé :
+      # previously_new_record? n'y est plus fiable, on compare la date de création.
+      cree_ici = champ.created_at >= avant
+    end
     if written_at
+      # Seulement un champ créé par cet appel (pas une création concurrente).
+      return unless cree_ici
+
       champ.update_columns(value:, created_at: written_at, updated_at: written_at)
+      @backfilled += 1
       return
     end
     return if champ.read_attribute(:value) == value
