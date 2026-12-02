@@ -1,52 +1,40 @@
-
 # frozen_string_literal: true
 
+# pf: évaluation d'une expression de formule. Les références sont résolues en
+# colonnes, puis leurs valeurs sont demandées au lecteur (FormulaPass), qui
+# porte l'accumulateur des formules déjà calculées et les champs du dossier.
 class FormulaCalculationService
   class InvalidFieldReferenceError < StandardError; end
 
-  # pf: value_overrides permet de passer des valeurs fraîchement calculées
-  # pour la transitivité (A → B → C) sans dépendre du cache AR du dossier.
-  # Hash { stable_id => value_string }
-  def initialize(dossier, locale: I18n.locale, value_overrides: {})
+  # pf: resolver fourni par la passe, pour n'en construire qu'un par passe.
+  def initialize(dossier, resolver: nil)
     @dossier = dossier
-    @locale = locale
+    @resolver = resolver
     @calculator = FormulaLanguage.calculator
-    @procedure = dossier.procedure
-    @revision = dossier.revision
-    @value_overrides = value_overrides
   end
 
+  # Façade : calcule une formule avec une passe dédiée, sans rien enregistrer.
   def compute_value(formule_champ)
-    return '' if formule_champ.type_de_champ.formule_expression.blank?
+    FormulaPass.new(@dossier).compute(formule_champ)
+  end
 
-    expression = formule_champ.type_de_champ.formule_expression
-    @formula_champ = formule_champ
-    @row_id = formule_champ.row_id
-    @resolver = FormulaColumnResolver.new(@revision, row_id: @row_id)
+  # pf: La détection de référence circulaire est faite STATIQUEMENT à la
+  # validation du TDC formule (cf. FormuleTypeDeChamp#validate_expression
+  # → circular_reference?). Un cycle est une propriété intrinsèque du
+  # graphe de TDCs de la révision, pas du dossier ou des valeurs : pas
+  # besoin de la re-vérifier à chaque calcul.
+  def evaluate(expression, row_id:, reader:)
     # pf: valeurs passées à Dentaku comme variables plutôt qu'injectées dans
     # la chaîne d'expression — évite tout problème d'échappement (guillemets,
-    # backslashes) dans les champs texte.
-    @variables = {}
-    @var_counter = 0
-    # pf: cache value→nom de variable pour dédoublonner les références multiples
-    # à la même source dans une expression. Sans ce cache, register_variable
-    # ajoutait une nouvelle entrée à chaque appel — ex: SUBSTITUE({tdc683},...)
-    # apparaissant 4 fois créait 4 variables identiques dans @variables.
-    @value_to_var = {}
+    # backslashes) dans les champs texte. Variables locales à l'appel : une
+    # lecture peut lancer le calcul d'une formule amont (évaluation imbriquée).
+    variables = {}
+    names_by_value = {}
+    resolved_expression = FormulaReferences.gsub(expression) do |ref, _match|
+      variable_name(variables, names_by_value, read(ref.raw, row_id, reader))
+    end
 
-    # pf: La détection de référence circulaire est faite STATIQUEMENT à la
-    # validation du TDC formule (cf. FormuleTypeDeChamp#validate_expression
-    # → circular_reference?). Un cycle est une propriété intrinsèque du
-    # graphe de TDCs de la révision, pas du dossier ou des valeurs : pas
-    # besoin de la re-vérifier à chaque compute. Avant ce déplacement, le
-    # check runtime déclenchait `all_champs` (= project_champs cascade qui
-    # recompute toutes les formules en draft revision) à chaque calcul.
-
-    # Resolve field references using columns
-    resolved_expression = resolve_column_references(expression)
-
-    # Calculate with Dentaku
-    result = @calculator.evaluate(resolved_expression, @variables)
+    result = @calculator.evaluate(resolved_expression, variables)
 
     # pf: Dentaku.evaluate retourne nil silencieusement quand l'évaluation
     # échoue (type mismatch, fonction inconnue, source manquante, etc.).
@@ -56,7 +44,6 @@ class FormulaCalculationService
     # presence qui bloquait inutilement le dépôt.
     return nil if result.nil?
 
-    # Format result
     FormulaValues.format_result(result)
   rescue InvalidFieldReferenceError => e
     "Erreur : champ '#{e.message}' introuvable"
@@ -70,243 +57,35 @@ class FormulaCalculationService
 
   private
 
-  def resolve_column_references(expression)
-    # New method using FormulaColumnResolver for column-based formulas
-    # Supports: {tdc456}, {dossier_number}, {tdc456/date_de_naissance}, etc.
-    FormulaReferences.gsub(expression) do |ref, _match|
-      reference = ref.raw
+  # Supports: {tdc456}, {dossier_number}, {tdc456/date_de_naissance}, etc.
+  def read(reference, row_id, reader)
+    column, path = resolver.resolve_with_path(reference)
 
-      # New column-based resolution
-      column, path = @resolver.resolve_with_path(reference)
-
-      # pf: Blocs répétables — agrégation hors bloc (chantier formule-agrégat).
-      # Dentaku 3.5.4 supporte SUM/COUNT/MAX/MIN/AVG sur arrays bindings.
-      # Le binding {bloc} reçoit la liste des row_ids (suffit pour COUNT) ;
-      # {bloc/sub} reçoit un array de scalaires type-aware.
-      case column
-      when FormulaColumnResolver::RepetitionRef
-        next register_variable(extract_repetition_row_ids(column.bloc_tdc))
-      when FormulaColumnResolver::RepetitionSubChampRef
-        next register_variable(extract_repetition_values(column.bloc_tdc, column.sub_tdc))
-      end
-
-      if column.nil?
-        raise InvalidFieldReferenceError, reference
-      end
-
-      value = extract_column_value(column, path)
-      register_variable(FormulaValues.typed(value, column.type))
-    end
-  end
-
-  # pf: Renvoie l'array des row_ids VIVANTS du bloc — utilisé pour COUNT/NB({bloc}).
-  # On lit les RepetitionChamps (un par row, créé dès repetition_add_row) en
-  # excluant les lignes supprimées : repetition_remove_row fait discard! sur le
-  # RepetitionChamp de la ligne (cf. repetition_row_ids qui filtre aussi
-  # !discarded?). Plus fiable que de passer par les sous-champs (qui n'existent
-  # que si l'usager les a saisis — un row vide n'aurait sinon aucun champ).
-  def repetition_live_row_ids(bloc_tdc)
-    all_champs
-      .filter { |c| c.stable_id == bloc_tdc.stable_id && c.row_id.present? && !c.discarded? }
-      .map(&:row_id)
-      .uniq
-  end
-
-  def extract_repetition_row_ids(bloc_tdc)
-    repetition_live_row_ids(bloc_tdc)
-  end
-
-  # pf: Renvoie l'array des valeurs (type-aware) d'un sous-champ pour toutes les
-  # lignes VIVANTES du bloc. On filtre par les row_ids vivants : quand une ligne
-  # est supprimée, c'est son RepetitionChamp qui est discardé, pas le sous-champ
-  # lui-même — il faut donc l'exclure via la liste des lignes vivantes.
-  # Les valeurs nil sont filtrées pour éviter qu'une ligne incomplète n'écrase
-  # une agrégation (SUM, MAX) — cohérent avec les agrégateurs SQL et avec
-  # format_result qui rend nil sur array vide (ex: MAX).
-  def extract_repetition_values(bloc_tdc, sub_tdc)
-    # pf: les sous-champs ne sont jamais discardés individuellement (seul le
-    # RepetitionChamp de la ligne l'est) — le filtre par live_row_ids suffit à
-    # exclure les lignes supprimées. (discarded? n'est d'ailleurs défini que sur
-    # RepetitionChamp, pas sur les sous-champs.)
-    live_row_ids = repetition_live_row_ids(bloc_tdc)
-
-    # pf: cas d'un sous-champ FORMULE-LIGNE. Son Champ n'est pas forcément
-    # persisté (formule_champs_for_tdc fait `return [] if tdc.child?` — la
-    # cascade ne crée pas les champs formule enfants ; en preview ils n'existent
-    # que matérialisés dans project_champs). On NE peut PAS lire project_champs
-    # ici (récursion : ça recalculerait la formule-agrégat courante). On calcule
-    # donc la formule-ligne à la volée pour chaque ligne : elle ne référence que
-    # ses siblings de même ligne, qui SONT persistés dans all_champs.
-    if sub_tdc.formule?
-      return live_row_ids.sort.filter_map do |row_id|
-        value = compute_line_formula_value(sub_tdc, row_id)
-        next nil if value.blank?
-        FormulaValues.typed_formula_output(value, sub_tdc.formule_output_type)
-      end
-    end
-
-    live_row_ids_set = live_row_ids.to_set
-    rows_champs = all_champs
-      .filter { |c| c.row_id.present? && c.stable_id == sub_tdc.stable_id && live_row_ids_set.include?(c.row_id) }
-      .sort_by(&:row_id)
-
-    rows_champs.filter_map { |champ| FormulaValues.typed_row_value(champ, sub_tdc) }
-  end
-
-  # pf: Calcule la valeur d'une formule-ligne pour une row donnée, sans dépendre
-  # d'un Champ persisté. Réutilise un Champ existant si présent, sinon en build
-  # un in-memory. Un service dédié (scopé sur le row via compute_value → @row_id)
-  # résout les siblings de la ligne depuis all_champs (valeurs par ligne).
-  #
-  # pf: on NE propage PAS @value_overrides : il est keyé par stable_id (row-aveugle),
-  # donc l'override d'un sous-champ d'UNE ligne (ex: Prix HT row1 = 150 fraîchement
-  # modifié) fuirait sur TOUTES les lignes et corromprait l'agrégat (row2 calculerait
-  # avec 150 au lieu de sa propre valeur). Les valeurs par ligne sont lues fraîches
-  # depuis all_champs (sources persistées). La limitation per-row de value_overrides
-  # est ce que la refonte « passe accumulante » (keyée par (stable_id, row_id))
-  # résoudra proprement — cf. docs/superpowers/specs/2026-05-28-formule-passe-accumulante-design.md.
-  def compute_line_formula_value(sub_tdc, row_id)
-    champ = all_champs.find { |c| c.stable_id == sub_tdc.stable_id && c.row_id == row_id }
-    champ ||= sub_tdc.build_champ(dossier: @dossier, row_id:, stream: @dossier.stream)
-    self.class.new(@dossier, locale: @locale).compute_value(champ)
-  end
-
-  # pf: enregistre une valeur sous un nom de variable unique et retourne
-  # ce nom pour injection dans l'expression Dentaku. Dentaku recevra la
-  # valeur native (String, Integer, Float) via son hash de variables,
-  # sans sérialisation/parsing intermédiaire.
-  #
-  # Dédoublonnage : si la même valeur est référencée plusieurs fois dans
-  # l'expression (ex: {tdc683} apparaît 4 fois), on réutilise le nom de
-  # variable déjà enregistré au lieu d'en créer un nouveau. Bénéfice :
-  # @variables reste compact, et Dentaku peut potentiellement memoizer les
-  # sous-AST identiques sur la même variable.
-  def register_variable(value)
-    @value_to_var ||= {}
-    return @value_to_var[value] if @value_to_var.key?(value)
-
-    @var_counter ||= 0
-    @var_counter += 1
-    name = "__formula_var_#{@var_counter}__"
-    @variables[name] = value
-    @value_to_var[value] = name
-    name
-  end
-
-  def extract_column_value(column, path)
-    if column.dossier_column?
-      column.value(@dossier)
-    elsif column.champ_column?
-      # pf: Prioriser les value_overrides pour la transitivité
-      if path == :value && @value_overrides.key?(column.stable_id)
-        return @value_overrides[column.stable_id]
-      end
-
-      # pf: référence à une AUTRE formule-ligne de la même ligne (ex. Montant réel
-      # = MIN(Montant théorique, Plafond)). Les formules-ligne ne sont jamais
-      # persistées (formule_champs_for_tdc : return [] if tdc.child?) : on la
-      # recalcule à la volée pour la ligne courante au lieu de lire nil → 0.
-      # Pas de récursion infinie : une formule ne référence que des champs qui
-      # la précèdent (forward_reference).
-      if path == :value && @row_id.present? && (line_formula = line_formula_champ(column.stable_id))
-        return column.value(line_formula)
-      end
-
-      champ = find_champ_by_stable_id_and_row(column.stable_id, @row_id)
-
-      # pf: référence à une formule RACINE jamais calculée : Champ absent, ou
-      # présent sans valeur (formule constante ou ajoutée à la révision après la
-      # création du dossier, qu'aucune source n'a déclenchée). Une cascade ciblée
-      # (refresh_formulas_after) ne la recalcule pas : sans ce repli on lisait
-      # nil → 0 (ex. MIN({Montant}, {Plafond}) = 0). On la calcule à la volée,
-      # comme pour une formule-ligne.
-      if path == :value && (champ.nil? || champ.read_attribute(:value).blank?) &&
-          (root_formula = unmaterialized_root_formula_champ(column.stable_id))
-        return column.value(root_formula)
-      end
-
-      if champ.nil?
-        return nil
-      end
-
-      if path == :value
-        column.value(champ)
-      else
-        # Sub-property (DN date_de_naissance, referentiel/Commune, etc.)
-        # Use the column's typed_value to extract the JSON path
-        if column.is_a?(Columns::JSONPathColumn)
-          column.send(:typed_value, champ)
-        elsif column.is_a?(Columns::LinkedDropDownColumn)
-          column.value(champ)
-        else
-          nil
-        end
-      end
+    # pf: Blocs répétables — agrégation hors bloc (chantier formule-agrégat).
+    # Dentaku 3.5.4 supporte SUM/COUNT/MAX/MIN/AVG sur arrays bindings.
+    # Le binding {bloc} reçoit la liste des row_ids (suffit pour COUNT) ;
+    # {bloc/sub} reçoit un array de scalaires type-aware.
+    case column
+    when FormulaColumnResolver::RepetitionRef
+      reader.read_rows(column.bloc_tdc)
+    when FormulaColumnResolver::RepetitionSubChampRef
+      reader.read_sub_values(column.bloc_tdc, column.sub_tdc)
+    when nil
+      raise InvalidFieldReferenceError, reference
     else
-      nil
+      reader.read_reference(column, path, row_id:)
     end
   end
 
-  # pf: Champ in-memory portant la valeur recalculée de la formule-ligne
-  # `stable_id` pour la ligne courante, ou nil si `stable_id` n'est pas une
-  # formule-ligne. Le Champ sert uniquement à passer par column.value pour
-  # garder le typage habituel d'une référence de formule.
-  def line_formula_champ(stable_id)
-    tdc = @revision.types_de_champ.find { |t| t.stable_id == stable_id }
-    return nil unless tdc&.formule? && tdc.child?(@revision)
-
-    tdc.build_champ(dossier: @dossier, row_id: @row_id, stream: @dossier.stream).tap do |champ|
-      champ.value = compute_line_formula_value(tdc, @row_id)
-    end
+  # pf: nom de variable Dentaku d'une valeur. Dédoublonnage : si la même
+  # valeur est référencée plusieurs fois dans l'expression (ex: {tdc683}
+  # apparaît 4 fois), on réutilise le nom déjà enregistré au lieu d'en créer
+  # un nouveau — les variables restent compactes.
+  def variable_name(variables, names_by_value, value)
+    names_by_value[value] ||= "__formula_var_#{variables.size + 1}__".tap { variables[_1] = value }
   end
 
-  def unmaterialized_root_formula_champ(stable_id)
-    tdc = @revision.types_de_champ.find { |t| t.stable_id == stable_id }
-    return nil unless tdc&.formule? && !tdc.child?(@revision)
-
-    tdc.build_champ(dossier: @dossier, row_id: nil, stream: @dossier.stream).tap do |champ|
-      champ.value = self.class.new(@dossier, locale: @locale, value_overrides: @value_overrides).compute_value(champ)
-    end
-  end
-
-  def find_champ_by_stable_id_and_row(stable_id, row_id)
-    # Find champ with automatic precedence: current row first, then parent fallback
-    # Optimized to avoid double scan when row_id == nil
-    champ_in_row = all_champs.find { |c| c.stable_id == stable_id && c.row_id == row_id }
-    return champ_in_row if champ_in_row || row_id.nil?
-
-    # Fallback: search in parent fields (row_id == nil)
-    all_champs.find { |c| c.stable_id == stable_id && c.row_id.nil? }
-  end
-
-  def all_champs
-    # pf: Lookup direct sur la collection au lieu de matérialiser via project_champs.
-    # project_champs_*_all itère tous les TDC de la révision et appelle project_champ
-    # pour chacun, ce qui :
-    #   - construit en mémoire un Champ vide pour chaque TDC sans champ persisté
-    #     (utile à l'affichage admin, inutile au calcul de formule),
-    #   - en draft revision, recalcule chaque champ formule via project_champ
-    #     (cascade O(N TDC) déclenchée pour calculer UNE formule).
-    #
-    # Sémantique buffer+main : quand le dossier est sur user:buffer, un Champ
-    # source non modifié par l'usager n'a PAS de version buffer (il vit
-    # uniquement sur main). Pour pouvoir résoudre les références dans une
-    # formule, on doit voir buffer ET main, avec le buffer prioritaire pour le
-    # même public_id. C'est la sémantique de DossierChampsConcern#champs_on_stream
-    # qu'on reproduit ici pour la LECTURE (le service est utilisé pour calculer,
-    # pas pour décider du stream de persistence — c'est compute_formulas_in_order
-    # qui s'en charge avec un filtre strict par stream).
-    #
-    # Pour les formules amont (transitivité), la valeur est lue via @value_overrides
-    # par compute_formulas_in_order avant même d'arriver dans all_champs.
-    # pf: vaut pour les deux buffers (usager et instructeur, upstream 2025-12-08-01),
-    # comme champs_on_stream.
-    @all_champs ||= if @dossier.stream.in?([Champ::USER_BUFFER_STREAM, Champ::INSTRUCTEUR_BUFFER_STREAM])
-      buffer_champs = @dossier.champs.filter { |c| c.stream == @dossier.stream }
-      main_champs = @dossier.champs.filter { |c| c.stream == Champ::MAIN_STREAM }
-      (buffer_champs + main_champs).uniq(&:public_id)
-    else
-      @dossier.champs.filter { |c| c.stream == @dossier.stream }
-    end
+  def resolver
+    @resolver ||= FormulaColumnResolver.new(@dossier.revision)
   end
 end

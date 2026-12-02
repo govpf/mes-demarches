@@ -6,7 +6,7 @@ module FormulaValues
   # pf: Conversion typée d'un champ sous-TDC vers le type Ruby attendu par
   # Dentaku. Distincte de typed (qui prend un type Column,
   # pas type_champ). Retourne nil pour les champs vides afin d'être filtrés
-  # par filter_map dans FormulaCalculationService#extract_repetition_values.
+  # par filter_map dans FormulaPass#read_sub_values.
   def self.typed_row_value(champ, tdc)
     return nil if champ.value.blank?
 
@@ -116,12 +116,6 @@ module FormulaValues
     else 0
     end
   end
-
-  # pf: Champ in-memory portant la valeur calculée de la formule racine
-  # `stable_id`, ou nil si `stable_id` n'est pas une formule hors répétition.
-  # Les overrides (keyés par stable_id, sans ambiguïté hors répétition) sont
-  # propagés pour garder la transitivité. Pas de récursion infinie : une formule
-  # ne référence que des champs qui la précèdent (forward_reference).
 
   def self.format_result(result)
     case result

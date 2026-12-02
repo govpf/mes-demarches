@@ -31,7 +31,7 @@ describe FormulaCalculationService do
       let(:montant_champ) { dossier.project_champs_public[0] }
       let(:taux_champ) { dossier.project_champs_public[1] }
       let(:formule_champ) { dossier.project_champs_public[2] }
-      let(:service) { described_class.new(dossier, locale: :fr) }
+      let(:service) { described_class.new(dossier) }
 
       before do
         montant_champ.update(value: '1000')
@@ -205,7 +205,7 @@ describe FormulaCalculationService do
           expr, _deps = FormulaExpressionService.convert_to_stable_ids('SI(ET({Prix 1} > 50, {Prix 2} > 100), "OK", "KO")', procedure.active_revision)
           formule.type_de_champ.update(formule_expression: expr)
 
-          service = described_class.new(dossier, locale: :fr)
+          service = described_class.new(dossier)
           expect(service.compute_value(formule)).to eq('OK')
         end
 
@@ -375,7 +375,7 @@ describe FormulaCalculationService do
       let(:siret)      { dossier.project_champs_public[3] }
       let(:prix_texte) { dossier.project_champs_public[4] }
       let(:formule)    { dossier.project_champs_public[5] }
-      let(:service)    { described_class.new(dossier, locale: :fr) }
+      let(:service)    { described_class.new(dossier) }
 
       def compute_with(expression)
         expr, _deps = FormulaExpressionService.convert_to_stable_ids(expression, procedure.active_revision)
@@ -453,7 +453,7 @@ describe FormulaCalculationService do
     end
 
     # pf: quand une formule référence une autre formule booléenne,
-    # format_value_for_dentaku doit convertir "true"/"false" correctement
+    # FormulaValues.typed doit convertir "true"/"false" correctement
     # (bug latent si on fait seulement `value ? 1 : 0` car "false" est truthy).
     context 'when a formula references another boolean formula' do
       let(:procedure) {
@@ -467,7 +467,7 @@ describe FormulaCalculationService do
       let(:age_champ) { dossier.project_champs_public[0] }
       let(:majeur_champ) { dossier.project_champs_public[1] }
       let(:label_champ) { dossier.project_champs_public[2] }
-      let(:service) { described_class.new(dossier, locale: :fr) }
+      let(:service) { described_class.new(dossier) }
 
       before do
         expr_majeur, _ = FormulaExpressionService.convert_to_stable_ids('{Age} >= 18', procedure.active_revision)
@@ -494,7 +494,7 @@ describe FormulaCalculationService do
 
     # pf: non-régression — une formule qui retourne un entier (ex: ARRONDI(x, 0)
     # ou un simple {champ_entier}) ne doit PAS introduire un "x.0" quand elle
-    # est référencée par une autre formule. format_value_for_dentaku case :decimal
+    # est référencée par une autre formule. FormulaValues.typed case :decimal
     # doit préserver le type Integer si la valeur stockée est sans décimale.
     context 'when a formula references another numeric formula that returned an integer' do
       let(:procedure) {
@@ -508,7 +508,7 @@ describe FormulaCalculationService do
       let(:x_champ) { dossier.project_champs_public[0] }
       let(:rounded_champ) { dossier.project_champs_public[1] }
       let(:label_champ) { dossier.project_champs_public[2] }
-      let(:service) { described_class.new(dossier, locale: :fr) }
+      let(:service) { described_class.new(dossier) }
 
       before do
         expr_r, _ = FormulaExpressionService.convert_to_stable_ids('ARRONDI({X}, 0)', procedure.active_revision)
@@ -540,7 +540,7 @@ describe FormulaCalculationService do
 
     # pf: non-régression — une formule qui référence juste un champ booléen
     # (checkbox, yes_no, ou formule booléenne) doit rendre "true"/"false",
-    # pas "1"/"0". Le typage boolean doit se propager jusqu'à format_result.
+    # pas "1"/"0". Le typage boolean doit se propager jusqu'à FormulaValues.format_result.
     context 'single-reference boolean formulas' do
       let(:procedure) {
         create(:procedure, :published, types_de_champ_public: [
@@ -555,7 +555,7 @@ describe FormulaCalculationService do
       let(:ouinon_champ) { dossier.project_champs_public[1] }
       let(:f_checkbox) { dossier.project_champs_public[2] }
       let(:f_ouinon) { dossier.project_champs_public[3] }
-      let(:service) { described_class.new(dossier, locale: :fr) }
+      let(:service) { described_class.new(dossier) }
 
       before do
         expr1, _ = FormulaExpressionService.convert_to_stable_ids('{CaseACocher}', procedure.active_revision)
@@ -614,7 +614,7 @@ describe FormulaCalculationService do
     # Les champs date sont passés à Dentaku comme objets Date/DateTime natifs.
     context 'with French date functions' do
       let(:formule_champ) { Champs::FormuleChamp.new(dossier: dossier) }
-      let(:service) { described_class.new(dossier, locale: :fr) }
+      let(:service) { described_class.new(dossier) }
 
       def compute(expression)
         allow(formule_champ).to receive(:type_de_champ).and_return(build(:type_de_champ_formule, formule_expression: expression))
@@ -837,7 +837,7 @@ describe FormulaCalculationService do
         let(:dossier) { create(:dossier, :with_populated_champs, procedure: procedure) }
         let(:date_champ) { dossier.project_champs_public[0] }
         let(:formule)    { dossier.project_champs_public[1] }
-        let(:service)    { described_class.new(dossier, locale: :fr) }
+        let(:service)    { described_class.new(dossier) }
 
         def compute_with(expression)
           expr, _deps = FormulaExpressionService.convert_to_stable_ids(expression, procedure.active_revision)
@@ -882,7 +882,7 @@ describe FormulaCalculationService do
 
   # pf: Quand Dentaku.evaluate retourne nil silencieusement (échec d'évaluation
   # type mismatch, fonction inconnue, etc.), compute_value propage ce nil
-  # au lieu de le convertir en "" via format_result. Permet à l'affichage
+  # au lieu de le convertir en "" via FormulaValues.format_result. Permet à l'affichage
   # de distinguer "formule plantée" (nil) de "formule retournant chaîne
   # vide légitime" (""). Cas concret : AGE sur un champ date vide retourne
   # nil (cf. lambda AGE qui fait `next nil if birth.nil?`).
@@ -894,13 +894,13 @@ describe FormulaCalculationService do
     before { formule_champ.type_de_champ.update(formule_expression: 'ANNEE({self_created_at})') }
 
     it 'calcule à partir de la date de création du dossier' do
-      expect(described_class.new(dossier, locale: :fr).compute_value(formule_champ)).to eq('2024')
+      expect(described_class.new(dossier).compute_value(formule_champ)).to eq('2024')
     end
   end
 
   describe '#compute_value with formula returning nil' do
     let(:formule_champ) { Champs::FormuleChamp.new(dossier: dossier) }
-    let(:service) { described_class.new(dossier, locale: :fr) }
+    let(:service) { described_class.new(dossier) }
 
     it 'propagates nil from a custom function (AGE on nil)' do
       allow(formule_champ).to receive(:type_de_champ).and_return(build(:type_de_champ_formule, formule_expression: 'AGE(d)'))
@@ -1114,12 +1114,14 @@ describe FormulaCalculationService do
       end
     end
 
-    # pf: non-régression — la cascade injecte la valeur brute du champ source
-    # via seed_overrides, ce qui court-circuite le parsing de la colonne : le
-    # binding reçoit la sérialisation JSON `'["Bus"]'` et non un Array.
-    # Sans reparsing, CONTIENT renvoyait false alors que l'option était cochée.
-    describe 'valeur injectée par la cascade (seed_overrides)' do
-      let(:service) { described_class.new(dossier, value_overrides: { moyens_tdc.stable_id => '["Vélo","Bus"]' }) }
+    # pf: non-régression — la valeur brute du champ source (sérialisation JSON
+    # compacte, posée en mémoire et non enregistrée) est lue par la passe dans
+    # les champs du dossier. Sans reparsing, CONTIENT renvoyait false alors que
+    # l'option était cochée.
+    describe 'valeur brute posée en mémoire sur le champ source' do
+      before do
+        dossier.project_champs_public.find { _1.stable_id == moyens_tdc.stable_id }.value = '["Vélo","Bus"]'
+      end
 
       it 'CONTIENT reparse la sérialisation JSON injectée' do
         expect(compute("CONTIENT(#{moyens_ref}, \"Bus\")")).to eq('true')

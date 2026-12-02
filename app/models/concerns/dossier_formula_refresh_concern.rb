@@ -151,13 +151,13 @@ module DossierFormulaRefreshConcern
     return seed_overrides.dup if formula_tdcs.empty?
 
     overrides = seed_overrides.dup
-    # pf: le service lit @value_overrides par référence, donc les nouvelles
-    # entrées ajoutées au fil de l'itération sont visibles au calcul suivant.
-    service = FormulaCalculationService.new(self, value_overrides: overrides)
+    # pf: provisoire — la passe garde chaque valeur calculée dans son
+    # accumulateur, lu au calcul suivant (overrides n'est plus lu).
+    pass = FormulaPass.new(self)
 
     formula_tdcs.each do |tdc|
       formule_champs_for_tdc(tdc, row_id: row_id).each do |formule_champ|
-        new_value = service.compute_value(formule_champ)
+        new_value = pass.compute(formule_champ)
         overrides[tdc.stable_id] = new_value
         next unless persist
 
@@ -257,13 +257,13 @@ module DossierFormulaRefreshConcern
     return if stable_ids.empty?
 
     overrides = {}
-    service = FormulaCalculationService.new(self, value_overrides: overrides)
+    pass = FormulaPass.new(self)
 
     graph.formula_types_de_champ(only: stable_ids).each do |tdc|
       formule_champs_for_tdc(tdc).each do |champ|
-        new_value = service.compute_value(champ)
+        new_value = pass.compute(champ)
         # pf: pas d'override pour une formule-ligne (valeur propre à chaque
-        # ligne) : le service relit sa valeur dans la ligne de la formule qui la lit.
+        # ligne) : la passe relit sa valeur dans la ligne de la formule qui la lit.
         overrides[tdc.stable_id] = new_value unless graph.node(tdc.stable_id).level == :row
         # pf: formule sans champ en base (ex. jamais matérialisée) : rien à écrire.
         next unless champ.persisted?
