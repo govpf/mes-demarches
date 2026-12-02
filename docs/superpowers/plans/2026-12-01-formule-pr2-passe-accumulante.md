@@ -423,7 +423,7 @@ end
   end
 ```
 
-`formula_value_frozen?` (privée) est vrai quand : le champ n'a pas de dossier ou pas de révision ; ou le dossier est terminé ; ou le flux du champ est `Champ::USER_HISTORY_STREAM` ; ou le champ est enregistré et la révision du dossier n'est pas un brouillon. `blank?` reste défini sur `value`. La passe, elle, ne lit jamais `value` d'un champ formule : `read_attribute(:value)`.
+`formula_value_frozen?` (privée) est vrai quand : le champ porte une valeur posée par la passe (`value_computed?`, ajouté en tâche 3 : sans cette garde, le champ porteur que la passe remet à `column.value` rappellerait la passe) ; ou le champ n'a pas de dossier ou pas de révision ; ou le dossier est terminé ; ou le flux du champ est `Champ::USER_HISTORY_STREAM` ; ou le champ est enregistré et la révision du dossier n'est pas un brouillon. `blank?` reste défini sur `value`. La passe, elle, ne lit jamais `value` d'un champ formule : `read_attribute(:value)`.
 
 - [ ] **Step 1: Écrire les tests**
 
@@ -448,6 +448,11 @@ it 'ne calcule pas sur un dossier terminé, même de test' do
 end
 it 'renvoie vide pour un champ non enregistré sur un dossier terminé' do
   expect(projete_termine(double).value).to be_nil
+end
+it 'rend telle quelle une valeur posée par la passe' do
+  porteur = double.build_champ(dossier:, row_id: nil, stream: dossier.stream).tap { _1.value = '123' }.mark_value_as_computed!
+  expect(dossier).not_to receive(:formula_pass)
+  expect(porteur.value).to eq('123')
 end
 it 'ne calcule pas dans la vue « version d’origine »' do
   dossier.with_user_history_stream { expect(dossier.project_champ(double).value).to be_nil }
