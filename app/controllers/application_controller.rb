@@ -7,6 +7,7 @@ class ApplicationController < ActionController::Base
   include Devise::StoreLocationExtension
   include MigrateCsrfToken
   include ApplicationController::ErrorHandling
+  include ProConnectSessionConcern
   # pf: ajout du concern pour la navigation contextuelle entre personas
   include ContextualNavigationConcern
 
@@ -230,7 +231,7 @@ class ApplicationController < ActionController::Base
     gon.matomo = matomo_config
     gon.sentry = sentry_config
 
-    if administrateur_signed_in?
+    if administrateur_signed_in? || (user_signed_in? && feature_enabled?(:chatbot))
       gon.crisp = crisp_config
     end
   end
@@ -312,7 +313,8 @@ class ApplicationController < ActionController::Base
         sensitive_path &&
         !current_instructeur.bypass_email_login_token &&
         !IPService.ip_trusted?(request.headers['X-Forwarded-For']) &&
-        !trusted_device?
+        !trusted_device? &&
+        !pro_connect_mfa?
 
       # return at this location
       # after the device is trusted
@@ -387,10 +389,20 @@ class ApplicationController < ActionController::Base
     {
       enabled:,
       websiteId: enabled ? ENV.fetch("CRISP_WEBSITE_ID") : nil,
-      administrateur: {
+      user: {
         email: current_user&.email,
+        segments: crisp_segments,
       },
     }
+  end
+
+  def crisp_segments
+    segments = []
+    segments << 'administrateur' if administrateur_signed_in?
+    segments << 'instructeur' if instructeur_signed_in?
+    segments << 'expert' if expert_signed_in?
+    segments << 'usager' if segments.empty?
+    segments
   end
 
   def current_email
