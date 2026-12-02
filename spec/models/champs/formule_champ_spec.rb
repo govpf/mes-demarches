@@ -248,8 +248,25 @@ describe Champs::FormuleChamp do
       expect(orphelin.value).to eq('999')
     end
 
-    it 'renvoie la valeur en base pour un champ formule sans dossier' do
-      expect(Champs::FormuleChamp.new(value: '3').value).to eq('3')
+    it 'ne calcule pas un champ formule sans dossier (pas de valeur en base : vide)' do
+      expect(Champs::FormuleChamp.new(value: '3').value).to be_nil
+    end
+
+    it 'ne rend pas la valeur de l’ancien type d’un champ dont le type est devenu formule (dossier terminé)' do
+      # Ce que construit project_champ quand le champ enregistré est d'un autre
+      # type : un champ formule non enregistré portant l'ancienne valeur.
+      projete = double.build_champ(dossier: Dossier.find(dossier_termine.id), row_id: nil, value: 'ancien texte')
+      expect(projete.read_attribute(:value)).to eq('ancien texte')
+      expect(projete.value).to be_nil
+    end
+
+    it 'journalise une erreur hors évaluation et rend la valeur en base' do
+      enregistrer(dossier_test, double_brouillon, '999')
+      allow_any_instance_of(FormulaPass).to receive(:compute_all).and_raise(KeyError, 'bloc introuvable')
+      allow(Rails.logger).to receive(:error)
+
+      expect(projete_test(double_brouillon).value).to eq('999')
+      expect(Rails.logger).to have_received(:error).with(/\[FormulaPass\] dossier=#{dossier_test.id} champ=51 error=KeyError: bloc introuvable/)
     end
 
     it 'ne modifie ni l’attribut ni son suivi de modification à la lecture' do
@@ -277,6 +294,100 @@ describe Champs::FormuleChamp do
 
       expect(writes).to be_empty
       expect(champ.reload.read_attribute(:value)).to eq('999')
+    end
+  end
+
+  # pf: un champ formule projeté est rattaché à l'instance du dossier qui le
+  # projette (DossierFormulaRefreshConcern#project_champ) : sans cela, un
+  # dossier chargé par Dossier.find rend des champs dont l'association
+  # dossier n'est pas renseignée (belongs_to inverse_of: false) — requêtes
+  # à chaque lecture, une passe par champ, flux toujours « main ».
+  describe '#value sur un dossier chargé par Dossier.find' do
+    let(:expression) { '' }
+    let(:types_de_champ_public) do
+      [
+        { type: :integer_number, libelle: 'Source', stable_id: 70 },
+        { type: :formule, libelle: 'Double', stable_id: 71, formule_expression: '{tdc70} * 2' },
+        { type: :formule, libelle: 'Double plus un', stable_id: 72, formule_expression: '{tdc71} + 1' },
+        { type: :formule, libelle: 'Plus cent', stable_id: 73, formule_expression: '{tdc70} + 100' },
+      ]
+    end
+
+    def tdc(d, stable_id) = d.revision.types_de_champ.find { _1.stable_id == stable_id }
+
+    def saisir_source(d, value)
+      champ = d.champ_for_update(tdc(d, 70), row_id: nil, updated_by: 'test')
+      champ.update!(value:)
+      champ
+    end
+
+    def formules(d) = d.project_champs_public.filter { _1.type_de_champ.formule? }
+
+    context 'sur une révision publiée, champs formule enregistrés' do
+      let(:procedure) { create(:procedure, :published, types_de_champ_public:) }
+      let(:dossier) { create(:dossier, procedure:) }
+
+      it 'ne fait aucune requête SQL à la lecture des valeurs' do
+        dossier.refresh_formulas_after(saisir_source(dossier, '5'))
+        champs = formules(Dossier.find(dossier.id))
+        expect(champs.size).to eq(3)
+        expect(champs).to all(be_persisted)
+
+        requetes = []
+        compteur = -> (*, payload) { requetes << payload[:sql] unless payload[:name] == 'SCHEMA' }
+        valeurs = ActiveSupport::Notifications.subscribed(compteur, 'sql.active_record') { champs.map(&:value) }
+
+        expect(valeurs).to eq(['10', '11', '105'])
+        # Une seule requête pour tout le dossier, pas une par lecture : la
+        # procédure de la révision, chargée par ProcedureRevision#draft?
+        # (project_champs_public ne la charge pas).
+        expect(requetes.size).to eq(1)
+        expect(requetes.first).to match(/FROM "procedures"/)
+
+        requetes.clear
+        ActiveSupport::Notifications.subscribed(compteur, 'sql.active_record') { champs.map(&:value) }
+        expect(requetes).to be_empty
+      end
+    end
+
+    context 'sur une révision brouillon' do
+      let(:procedure) { create(:procedure, types_de_champ_public:) }
+      let(:dossier) { create(:dossier, procedure:) }
+
+      it 'construit une seule passe pour toutes les formules' do
+        saisir_source(dossier, '5')
+        champs = formules(Dossier.find(dossier.id))
+        expect(champs.size).to eq(3)
+
+        expect(FormulaPass).to receive(:new).once.and_call_original
+        expect(champs.map(&:value)).to eq(['10', '11', '105'])
+      end
+    end
+
+    context 'dossier de test en construction, source modifiée sur le tampon usager' do
+      let(:procedure) { create(:procedure, types_de_champ_public:) }
+      let(:dossier) { create(:dossier, procedure:) }
+
+      before do
+        # Source et formules écrites sur main avant le dépôt.
+        dossier.refresh_formulas_after(saisir_source(dossier, '5'))
+        dossier.update_columns(state: 'en_construction', en_construction_at: 1.minute.from_now, depose_at: 1.minute.from_now)
+        # Valeur en base distincte de tout calcul, pour la vue « version d'origine ».
+        Champ.where(dossier:, stable_id: 71, stream: Champ::MAIN_STREAM).update_all(value: '999')
+        dossier.reload.with_update_stream(dossier.user) { saisir_source(dossier, '9') }
+      end
+
+      it 'lit la source du tampon' do
+        d = Dossier.find(dossier.id)
+        valeur = d.with_update_stream(d.user) { d.project_champ(tdc(d, 71)).value }
+        expect(valeur).to eq('18')
+      end
+
+      it 'rend la valeur en base dans la vue « version d’origine »' do
+        d = Dossier.find(dossier.id)
+        valeur = d.with_user_history_stream { d.project_champ(tdc(d, 71)).value }
+        expect(valeur).to eq('999')
+      end
     end
   end
 end

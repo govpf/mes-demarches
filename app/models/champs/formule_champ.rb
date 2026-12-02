@@ -23,7 +23,12 @@ class Champs::FormuleChamp < Champ
   # pf: § 6.3 du design doc 2026-11-27-formule-refonte-graphe-et-passe-design.md.
   # La passe ne lit jamais cette méthode sur un champ formule (read_attribute).
   def value
-    return super if formula_value_frozen?
+    if formula_value_frozen?
+      # pf: un champ non enregistré n'a pas de valeur en base : jamais la valeur
+      # posée à sa construction (project_champ reprend celle de l'ancien type
+      # quand le type de champ a changé), sauf valeur posée par la passe.
+      return new_record? && !value_computed? ? nil : super
+    end
 
     dossier.formula_pass.value_for(self)
   end

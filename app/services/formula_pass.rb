@@ -9,6 +9,9 @@
 # Elle capture à sa construction la révision, le graphe, un résolveur de
 # colonnes et les champs du dossier (tampon prioritaire sur le flux principal) :
 # si le dossier change de flux ou vide son cache de champs, elle est périmée.
+# Elle ne voit pas un champ dont seule la valeur a changé en place : la
+# fraîcheur de la passe d'affichage (Dossier#formula_pass) repose sur
+# refresh_formulas_after et les points d'entrée d'écriture.
 #
 # #run(scope) calcule les formules d'un périmètre dans l'ordre du graphe et
 # enregistre chaque résultat (seule écriture : #store).
@@ -73,6 +76,8 @@ class FormulaPass
   # Valeur de la formule, après le calcul de toutes les formules du dossier
   # (au premier appel). N'enregistre rien. Un champ enregistré dont la formule
   # n'est plus dans la révision (type de champ retiré) rend sa valeur en base.
+  # Filet d'affichage : une erreur hors de l'évaluation (bloc introuvable…)
+  # est journalisée et la valeur en base est rendue.
   def value_for(champ)
     compute_all
     key = [champ.stable_id, champ.row_id]
@@ -80,6 +85,9 @@ class FormulaPass
     return champ.read_attribute(:value) if champ.persisted? && @graph.node(champ.stable_id).nil?
 
     compute(champ)
+  rescue StandardError => e
+    Rails.logger.error("[FormulaPass] dossier=#{@dossier.id} champ=#{champ.public_id} error=#{e.class}: #{e.message}")
+    champ.read_attribute(:value)
   end
 
   def stale?

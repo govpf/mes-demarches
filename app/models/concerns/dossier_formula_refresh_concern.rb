@@ -197,11 +197,32 @@ module DossierFormulaRefreshConcern
     end.uniq(&:public_id)
   end
 
+  # pf: champ formule projeté rattaché à l'instance du dossier qui le projette.
+  # Champ#dossier est un belongs_to inverse_of: false : un champ chargé par
+  # dossier.champs (Dossier.find, reload, jobs, mails) ne connaît pas cette
+  # instance. Champs::FormuleChamp#value s'appuie sur elle : passe mémorisée
+  # (une seule par dossier, pas de requête à la lecture) et garde de flux
+  # (tampon, « version d'origine »). Surcharge de la méthode upstream pour ne
+  # rien ajouter dans DossierChampsConcern#project_champ. Disparition bruyante :
+  # specs « #value sur un dossier chargé par Dossier.find » de formule_champ_spec
+  # (zéro requête, une seule passe, flux du tampon).
+  def project_champ(type_de_champ, row_id: nil)
+    champ = super
+    if type_de_champ.formule? && !champ.association(:dossier).target.equal?(self)
+      champ.association(:dossier).target = self
+    end
+    champ
+  end
+
   # pf: passe d'affichage mémorisée par le dossier, lue par
   # Champs::FormuleChamp#value quand la valeur n'est pas figée. Calculée une
   # fois par requête (au premier value_for), reconstruite si le dossier a
   # changé de flux ou vidé son cache de champs (FormulaPass#stale? : une
   # comparaison d'identité, appelée à chaque lecture).
+  #
+  # La péremption ne voit pas un champ dont seule la valeur a changé en place
+  # (même objet, même cache) : la fraîcheur repose sur refresh_formulas_after
+  # et les points d'entrée d'écriture, qui appellent reset_formula_pass.
   def formula_pass
     @formula_pass = nil if @formula_pass&.stale?
     @formula_pass ||= FormulaPass.new(self)
