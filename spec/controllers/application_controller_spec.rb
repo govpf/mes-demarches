@@ -167,6 +167,7 @@ describe ApplicationController, type: :controller do
       allow(@controller).to receive(:get_stored_location_for).and_return(nil)
       allow(@controller).to receive(:store_location_for)
       allow(IPService).to receive(:ip_trusted?).and_return(ip_trusted)
+      allow(@controller).to receive(:pro_connect_mfa?).and_return(pro_connect_mfa)
     end
 
     subject { @controller.send(:redirect_if_untrusted) }
@@ -187,20 +188,47 @@ describe ApplicationController, type: :controller do
           context 'when the device is trusted' do
             let(:trusted_device) { true }
 
-            before { subject }
+            context 'when the user used mfa' do
+              let(:pro_connect_mfa) { true }
 
-            it { expect(@controller).not_to have_received(:redirect_to) }
+              before { subject }
+
+              it { expect(@controller).not_to have_received(:redirect_to) }
+            end
+
+            context 'when the user does not used mfa' do
+              let(:pro_connect_mfa) { false }
+
+              before { subject }
+
+              it { expect(@controller).not_to have_received(:redirect_to) }
+            end
           end
 
           context 'when the device is not trusted' do
             let(:trusted_device) { false }
 
-            before { subject }
+            context 'when the user used mfa' do
+              let(:pro_connect_mfa) { true }
 
-            it do
-              expect(@controller).to have_received(:redirect_to)
-              expect(@controller).to have_received(:send_login_token_or_bufferize)
-              expect(@controller).to have_received(:store_location_for)
+              before { subject }
+
+              it do
+                expect(@controller).not_to have_received(:redirect_to)
+                expect(response).to have_http_status(:ok)
+              end
+            end
+
+            context 'when the user did not use mfa' do
+              let(:pro_connect_mfa) { false }
+
+              before { subject }
+
+              it do
+                expect(@controller).to have_received(:redirect_to)
+                expect(@controller).to have_received(:send_login_token_or_bufferize)
+                expect(@controller).to have_received(:store_location_for)
+              end
             end
           end
         end
@@ -208,8 +236,9 @@ describe ApplicationController, type: :controller do
         context 'when the ip is trusted' do
           let(:ip_trusted) { true }
 
-          context 'when the device is not trusted' do
+          context 'when the device is not trusted and the user does not uses mfa' do
             let(:trusted_device) { false }
+            let(:pro_connect_mfa) { false }
 
             before { subject }
 
@@ -217,6 +246,109 @@ describe ApplicationController, type: :controller do
           end
         end
       end
+    end
+  end
+
+  describe 'crisp_config and crisp_segments' do
+    before do
+      Flipper.enable(:chatbot)
+      allow(ENV).to receive(:enabled?).with("CRISP").and_return(true)
+      allow(ENV).to receive(:fetch).with("CRISP_WEBSITE_ID").and_return("test-website-id")
+    end
+
+    context 'when a simple user is logged in' do
+      let(:user) { create(:user) }
+
+      before do
+        allow(@controller).to receive(:current_user).and_return(user)
+        allow(@controller).to receive(:user_signed_in?).and_return(true)
+        allow(@controller).to receive(:administrateur_signed_in?).and_return(false)
+        allow(@controller).to receive(:instructeur_signed_in?).and_return(false)
+        allow(@controller).to receive(:expert_signed_in?).and_return(false)
+      end
+
+      it 'returns usager segment' do
+        config = @controller.send(:crisp_config)
+        expect(config[:user][:email]).to eq(user.email)
+        expect(config[:user][:segments]).to eq(['usager'])
+      end
+    end
+
+    context 'when an administrateur is logged in' do
+      let(:administrateur) { administrateurs(:default_admin) }
+
+      before do
+        allow(@controller).to receive(:current_user).and_return(administrateur.user)
+        allow(@controller).to receive(:user_signed_in?).and_return(true)
+        allow(@controller).to receive(:administrateur_signed_in?).and_return(true)
+        allow(@controller).to receive(:instructeur_signed_in?).and_return(false)
+        allow(@controller).to receive(:expert_signed_in?).and_return(false)
+      end
+
+      it 'returns administrateur segment' do
+        config = @controller.send(:crisp_config)
+        expect(config[:user][:segments]).to eq(['administrateur'])
+      end
+    end
+
+    context 'when an instructeur is logged in' do
+      let(:instructeur) { create(:instructeur) }
+
+      before do
+        allow(@controller).to receive(:current_user).and_return(instructeur.user)
+        allow(@controller).to receive(:user_signed_in?).and_return(true)
+        allow(@controller).to receive(:administrateur_signed_in?).and_return(false)
+        allow(@controller).to receive(:instructeur_signed_in?).and_return(true)
+        allow(@controller).to receive(:expert_signed_in?).and_return(false)
+      end
+
+      it 'returns instructeur segment' do
+        config = @controller.send(:crisp_config)
+        expect(config[:user][:segments]).to eq(['instructeur'])
+      end
+    end
+
+    context 'when a user has multiple roles' do
+      let(:administrateur) { administrateurs(:default_admin) }
+
+      before do
+        allow(@controller).to receive(:current_user).and_return(administrateur.user)
+        allow(@controller).to receive(:user_signed_in?).and_return(true)
+        allow(@controller).to receive(:administrateur_signed_in?).and_return(true)
+        allow(@controller).to receive(:instructeur_signed_in?).and_return(true)
+        allow(@controller).to receive(:expert_signed_in?).and_return(false)
+      end
+
+      it 'returns all applicable segments' do
+        config = @controller.send(:crisp_config)
+        expect(config[:user][:segments]).to contain_exactly('administrateur', 'instructeur')
+      end
+    end
+  end
+
+  describe 'chatbot feature flag' do
+    let(:user) { create(:user) }
+
+    before do
+      allow(@controller).to receive(:user_signed_in?).and_return(true)
+      allow(@controller).to receive(:administrateur_signed_in?).and_return(false)
+      allow(@controller).to receive(:current_user).and_return(user)
+    end
+
+    after do
+      Flipper.disable(:chatbot)
+    end
+
+    it 'disables crisp when feature flag is disabled' do
+      expect(@controller).not_to receive(:crisp_config)
+      @controller.send(:setup_tracking)
+    end
+
+    it 'enables crisp when feature flag is enabled' do
+      Flipper.enable(:chatbot)
+
+      expect(@controller).to receive(:crisp_config)
+      @controller.send(:setup_tracking)
     end
   end
 end
