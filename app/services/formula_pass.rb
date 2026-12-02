@@ -77,17 +77,20 @@ class FormulaPass
   # (au premier appel). N'enregistre rien. Un champ enregistré dont la formule
   # n'est plus dans la révision (type de champ retiré) rend sa valeur en base.
   # Filet d'affichage : une erreur hors de l'évaluation (bloc introuvable…)
-  # est journalisée et la valeur en base est rendue.
+  # est journalisée et la valeur en base est rendue (nil pour un champ non
+  # enregistré). Un calcul d'ensemble qui a échoué n'est pas relancé : la
+  # passe rend alors la valeur en base de ce qu'elle n'a pas calculé.
   def value_for(champ)
     compute_all
     key = [champ.stable_id, champ.row_id]
     return @values[key] if @values.key?(key)
-    return champ.read_attribute(:value) if champ.persisted? && @graph.node(champ.stable_id).nil?
+    return stored_value_of(champ) if @compute_all_failed
+    return stored_value_of(champ) if champ.persisted? && @graph.node(champ.stable_id).nil?
 
     compute(champ)
   rescue StandardError => e
     Rails.logger.error("[FormulaPass] dossier=#{@dossier.id} champ=#{champ.public_id} error=#{e.class}: #{e.message}")
-    champ.read_attribute(:value)
+    stored_value_of(champ)
   end
 
   def stale?
@@ -190,7 +193,7 @@ class FormulaPass
   end
 
   def compute_all
-    return if @all_computed
+    return if @all_computed || @compute_all_failed
 
     @graph.formula_stable_ids.each do |stable_id|
       node = @graph.node(stable_id)
@@ -200,6 +203,9 @@ class FormulaPass
       end
     end
     @all_computed = true
+  rescue StandardError
+    @compute_all_failed = true
+    raise
   end
 
   # Réentrance : une clé en cours de calcul rend la valeur en base, sans recalcul.
@@ -256,6 +262,9 @@ class FormulaPass
   end
 
   def stored_value(key) = champ_at(*key)&.read_attribute(:value)
+
+  # Valeur en base d'un champ lu (jamais une valeur posée à la construction).
+  def stored_value_of(champ) = champ.persisted? ? champ.read_attribute(:value) : nil
 
   def champ_at(stable_id, row_id)
     @champs_by_public_id[TypeDeChamp.public_id(stable_id, row_id)]

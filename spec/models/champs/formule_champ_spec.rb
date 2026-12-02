@@ -260,6 +260,30 @@ describe Champs::FormuleChamp do
       expect(projete.value).to be_nil
     end
 
+    it 'rend vide, pas la valeur posée à la construction, pour un champ non enregistré quand la passe échoue' do
+      allow_any_instance_of(FormulaPass).to receive(:compute_all).and_raise(KeyError, 'bloc introuvable')
+      allow(Rails.logger).to receive(:error)
+
+      champ = double_brouillon.build_champ(dossier: Dossier.find(dossier_test.id), row_id: nil, value: 'posée')
+      expect(champ.value).to be_nil
+    end
+
+    it 'ne relance pas un calcul d’ensemble qui a échoué et ne journalise qu’une fois' do
+      enregistrer(dossier_test, double_brouillon, '999')
+      appels = 0
+      allow_any_instance_of(FormulaPass).to receive(:evaluate_at) do
+        appels += 1
+        raise KeyError, 'bloc introuvable'
+      end
+      allow(Rails.logger).to receive(:error)
+
+      d = Dossier.find(dossier_test.id)
+      expect(d.project_champ(double_brouillon).value).to eq('999')
+      expect(d.project_champ(double_brouillon).value).to eq('999')
+      expect(appels).to eq(1)
+      expect(Rails.logger).to have_received(:error).with(/\[FormulaPass\]/).once
+    end
+
     it 'journalise une erreur hors évaluation et rend la valeur en base' do
       enregistrer(dossier_test, double_brouillon, '999')
       allow_any_instance_of(FormulaPass).to receive(:compute_all).and_raise(KeyError, 'bloc introuvable')
@@ -387,6 +411,46 @@ describe Champs::FormuleChamp do
         d = Dossier.find(dossier.id)
         valeur = d.with_user_history_stream { d.project_champ(tdc(d, 71)).value }
         expect(valeur).to eq('999')
+      end
+    end
+
+    context 'condition de visibilité lisant une formule, dossier de test sur le tampon usager' do
+      include Logic
+
+      let(:procedure) do
+        create(:procedure, types_de_champ_public: [
+          { type: :integer_number, libelle: 'Source', stable_id: 70 },
+          { type: :formule, libelle: 'Double', stable_id: 71, formule_expression: '{tdc70} * 2' },
+          { type: :text, libelle: 'Détail', stable_id: 74, condition: greater_than(champ_value(71), constant(15)) },
+        ])
+      end
+      let(:dossier) { create(:dossier, procedure:) }
+
+      before do
+        dossier.refresh_formulas_after(saisir_source(dossier, '5'))
+        dossier.update_columns(state: 'en_construction', en_construction_at: 1.minute.from_now, depose_at: 1.minute.from_now)
+        dossier.reload.with_update_stream(dossier.user) { saisir_source(dossier, '10') }
+      end
+
+      def detail_visible(d) = d.with_update_stream(d.user) { d.project_champ(tdc(d, 74)).visible? }
+
+      # Détail non enregistré : project_champ le construit sur l'instance du
+      # dossier, et sa condition lit Double dans champs_by_public_id_for_conditions.
+      it 'évalue la condition avec la formule calculée sur les sources du tampon' do
+        expect(Champ.find_by(dossier:, stable_id: 71, stream: Champ::MAIN_STREAM).read_attribute(:value)).to eq('10')
+        Champ.where(dossier:, stable_id: 74).delete_all
+
+        # Double n'est pas projeté avant : la condition lit le champ enregistré.
+        expect(detail_visible(Dossier.find(dossier.id))).to be(true)
+      end
+
+      # Limite : Détail enregistré et chargé par Dossier.find (sans
+      # DossierPreloader) a pour dossier une autre instance, sur le flux main ;
+      # sa condition est évaluée sur cette instance. Les contrôleurs passent par
+      # DossierPreloader, qui rattache tous les champs au dossier.
+      it 'évalue la condition sur le tampon quand le dossier est préchargé' do
+        d = DossierPreloader.load_one(Dossier.find(dossier.id))
+        expect(detail_visible(d)).to be(true)
       end
     end
   end

@@ -207,11 +207,25 @@ module DossierFormulaRefreshConcern
   # specs « #value sur un dossier chargé par Dossier.find » de formule_champ_spec
   # (zéro requête, une seule passe, flux du tampon).
   def project_champ(type_de_champ, row_id: nil)
-    champ = super
-    if type_de_champ.formule? && !champ.association(:dossier).target.equal?(self)
-      champ.association(:dossier).target = self
+    super.tap { attach_formula_champ(_1) }
+  end
+
+  # pf: même rattachement pour les champs lus par les conditions de visibilité
+  # (ChampConditionalConcern#champs_for_condition), qui ne passent pas par
+  # project_champ : sans lui, une condition qui lit une formule d'un dossier sur
+  # le tampon la calcule avec les sources de main. Le résultat d'origine est un
+  # nouveau tableau à chaque appel, construit depuis l'index mémorisé
+  # champs_by_public_id : le parcours n'est refait que si l'index a changé.
+  # Disparition bruyante : spec « condition de visibilité lisant une formule,
+  # dossier de test sur le tampon usager » de formule_champ_spec.
+  def champs_by_public_id_for_conditions
+    champs = super
+    index = champs_by_public_id
+    unless index.equal?(@formula_champs_attached_index)
+      champs.each { attach_formula_champ(_1) }
+      @formula_champs_attached_index = index
     end
-    champ
+    champs
   end
 
   # pf: passe d'affichage mémorisée par le dossier, lue par
@@ -236,6 +250,13 @@ module DossierFormulaRefreshConcern
   end
 
   private
+
+  def attach_formula_champ(champ)
+    return unless champ.is_a?(Champs::FormuleChamp)
+
+    association = champ.association(:dossier)
+    association.target = self unless association.target.equal?(self)
+  end
 
   def remember_state_timestamp_change
     return if previously_new_record?
