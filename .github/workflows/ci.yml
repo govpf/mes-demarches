@@ -5,7 +5,9 @@ on:
   # par une PR et n'est testé que via l'événement pull_request, pour éviter le doublon
   # de runs push + pull_request sur une même branche de PR.
   push:
-    branches: ['main', 'devpf', 'masterpf', 'hotfix/*']
+    # pf: catchup/** = branches de préparation des releases upstream, testées sans PR
+    # (cf. .claude/skills/upstream-integration/preparation.md)
+    branches: ['main', 'devpf', 'masterpf', 'hotfix/*', 'catchup/**']
   pull_request:
     branches: ['main', 'devpf', 'masterpf']
   merge_group:
@@ -300,7 +302,9 @@ jobs:
           context: .
           file: ./Dockerfile
           platforms: linux/amd64
-          push: ${{ github.event_name != 'pull_request' }}
+          # pf: sur une branche de préparation catchup/**, on vérifie que l'image se construit
+          # (version de Ruby, de bun…) mais on ne la publie pas
+          push: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/catchup/') }}
           tags: ${{ steps.meta.outputs.tags }}
           # pf: le label org.opencontainers.image.revision permet à prod_deploy.sh de vérifier
           # que l'image correspond au commit déployé ; APP_VERSION alimente les releases Sentry
