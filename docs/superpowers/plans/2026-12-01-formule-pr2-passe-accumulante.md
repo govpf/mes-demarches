@@ -58,7 +58,7 @@
 | `app/models/champs/formule_champ.rb` | `value` ; − `compute_value_from_formula`. |
 | `app/models/types_de_champ/formule_type_de_champ.rb` | Lectures par `champ.value` ; appels à `FormulaLanguage`. |
 | `app/models/concerns/dossier_champs_concern.rb` | − bloc PF de `project_champ` ; bloc PF de la fusion réduit à une ligne. |
-| `app/tasks/maintenance/t20261201create_missing_line_formula_champs_task.rb` (créé) | Rattrapage des champs formule-ligne manquants. |
+| `app/tasks/maintenance/t20261201create_missing_formula_champs_task.rb` (créé) | Rattrapage des champs formule manquants. |
 
 ---
 
@@ -494,20 +494,22 @@ end
 
 ---
 
-### Task 7: tâche de rattrapage des formules-ligne
+### Task 7: tâche de rattrapage des champs formule manquants
 
 **Files:**
-- Create: `app/tasks/maintenance/t20261201create_missing_line_formula_champs_task.rb`, `spec/tasks/maintenance/t20261201create_missing_line_formula_champs_task_spec.rb`
+- Create: `app/tasks/maintenance/t20261201create_missing_formula_champs_task.rb`, `spec/tasks/maintenance/t20261201create_missing_formula_champs_task_spec.rb`
 - Modify: `app/services/formula_pass.rb`
 
 **Interfaces:**
 - Produces:
-  - `FormulaPass#backfill_missing_row_formulas(written_at:) → Integer` : pour chaque formule-ligne de la révision et chaque ligne vivante de son bloc **sans champ enregistré sur le flux principal**, crée le champ avec sa valeur calculée, `created_at` et `updated_at` égaux à `written_at` ; ne touche à aucun champ existant ni à aucune formule racine ; rend le nombre de champs créés. S'exécute sous `dossier.with_main_stream`, `Dossier.no_touching`, périmètre de raison `:backfill` (autorisé sur un dossier terminé).
-  - `Maintenance::T20261201createMissingLineFormulaChampsTask` avec `include RunnableOnDeployConcern`, `include StatementsHelpersConcern` et `run_on_first_deploy` **actif**.
+  - `FormulaPass#backfill_missing_formulas(written_at:) → Integer` : pour chaque formule de la révision (racine ou ligne ; une formule-ligne : chaque ligne vivante de son bloc) **sans champ enregistré sur le flux principal**, crée le champ avec sa valeur calculée, `created_at` et `updated_at` égaux à `written_at` ; ne modifie aucun champ existant ; rend le nombre de champs créés. S'exécute sous `dossier.with_main_stream`, `Dossier.no_touching`, périmètre de raison `:backfill` (autorisé sur un dossier terminé).
+  - `Maintenance::T20261201createMissingFormulaChampsTask` avec `include RunnableOnDeployConcern`, `include StatementsHelpersConcern` et `run_on_first_deploy` **actif**.
+
+Décision prise à l'exécution (relecture de la tâche 6) : le rattrapage couvre **toutes** les formules sans champ, pas seulement les formules-ligne. Depuis la tâche 6, une formule non enregistrée d'un dossier terminé n'est plus calculée à l'affichage (« — ») ; sans rattrapage, une formule racine jamais enregistrée (dossier rebasé avant le correctif du rebase) perdrait sa valeur affichée.
 
 **Règles de la tâche** :
-- `collection` : les dossiers dont la révision contient au moins une formule enfant d'un bloc, et dont la révision n'est pas la révision brouillon de sa démarche. Requête : révisions par `ProcedureRevisionTypeDeChamp.joins(:type_de_champ).where(types_de_champ: { type_champ: 'formule' }).where.not(parent_id: nil).distinct.pluck(:revision_id)`, moins `Procedure.pluck(:draft_revision_id)` ; puis `Dossier.where(revision_id: …)`.
-- `process(dossier)` : `FormulaPass.new(dossier).backfill_missing_row_formulas(written_at: dossier.depose_at || dossier.created_at)`. Une erreur sur un dossier est journalisée (`[FormulaBackfill] dossier=… error=…`) et n'arrête pas la tâche.
+- `collection` : les dossiers dont la révision contient au moins une formule, et dont la révision n'est pas la révision brouillon de sa démarche. Requête : révisions par `ProcedureRevisionTypeDeChamp.joins(:type_de_champ).where(types_de_champ: { type_champ: 'formule' }).distinct.pluck(:revision_id)`, moins `Procedure.pluck(:draft_revision_id)` ; puis `Dossier.where(revision_id: …)`.
+- `process(dossier)` : `FormulaPass.new(dossier).backfill_missing_formulas(written_at: dossier.depose_at || dossier.created_at)`. Une erreur sur un dossier est journalisée (`[FormulaBackfill] dossier=… error=…`) et n'arrête pas la tâche.
 
 - [ ] **Step 1: Écrire la spec** — démarche publiée avec bloc `[Nombre 'Prix', Formule 'Montant' = {Prix} * 2]` et `Formule 'Total' = SOMME({Lignes/sub_Montant})` ; trois dossiers, chacun avec deux lignes (`Prix` 10 et 20), champs `Montant` absents en base : un en construction (déposé le 2026-03-01), un accepté, un dossier d'une autre démarche sur révision brouillon.
 
@@ -521,12 +523,17 @@ end
 it 'traite aussi un dossier terminé' do
   expect { described_class.process(accepte) }.to change { Champ.where(dossier: accepte, stable_id: montant.stable_id).count }.by(2)
 end
-it 'ne réécrit ni les formules racine ni les champs existants' do
+it 'ne réécrit aucun champ existant' do
   enregistrer(total, nil, '999', dossier: en_construction)
   expect { described_class.process(en_construction) }.not_to change { en_base(total, dossier: en_construction) }
 end
 it 'ne touche pas le dossier' do
   expect { described_class.process(en_construction) }.not_to change { en_construction.reload.updated_at }
+end
+it 'crée aussi une formule racine jamais enregistrée' do
+  Champ.where(dossier: accepte, stable_id: total.stable_id).delete_all
+  described_class.process(accepte)
+  expect(en_base(total, dossier: accepte)).to eq('60')
 end
 it 'est sans effet à la seconde exécution' do
   described_class.process(en_construction)
@@ -538,9 +545,9 @@ end
 ```
 
 - [ ] **Step 2: Lancer, constater l'échec** — constante de la tâche inconnue.
-- [ ] **Step 3: Implémenter** `backfill_missing_row_formulas` et la tâche.
+- [ ] **Step 3: Implémenter** `backfill_missing_formulas` et la tâche.
 - [ ] **Step 4: Vérifier** — la spec de la tâche et `spec/services/formula_pass_spec.rb` → PASS.
-- [ ] **Step 5: Commit** — `feat(formule): tâche de rattrapage des champs formule-ligne manquants`
+- [ ] **Step 5: Commit** — `feat(formule): tâche de rattrapage des champs formule manquants`
 
 ---
 
