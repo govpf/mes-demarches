@@ -3,12 +3,14 @@
 # pf: typage des valeurs injectées dans le langage de formule et mise en forme
 # des résultats pour le stockage. Sans état, indépendant du dossier.
 module FormulaValues
+  BOOLEAN_TRUE_VALUES = [Champs::BooleanChamp::TRUE_VALUE, 'on', '1'].freeze
+
   # pf: Conversion typée d'un champ sous-TDC vers le type Ruby attendu par
   # Dentaku. Distincte de typed (qui prend un type Column,
-  # pas type_champ). Retourne nil pour les champs vides afin d'être filtrés
-  # par filter_map dans FormulaPass#read_sub_values.
+  # pas type_champ). Retourne nil pour les champs vides, que
+  # FormulaPass#read_sub_values écarte ; `false` est une valeur, pas un vide.
   def self.typed_row_value(champ, tdc)
-    return nil if champ.value.blank?
+    return missing_row_value(tdc) if champ.nil? || champ.value.blank?
 
     case tdc.type_champ
     when 'integer_number'
@@ -19,10 +21,10 @@ module FormulaValues
       Date.parse(champ.value) rescue nil
     when 'datetime'
       DateTime.parse(champ.value) rescue nil
-    when 'yes_no'
-      champ.value == 'true'
-    when 'checkbox'
-      champ.value == 'on'
+    when 'yes_no', 'checkbox'
+      # pf: les deux stockent 'true' / 'false' (Champs::BooleanChamp) ; 'on' et '1'
+      # sont acceptés comme dans Columns::ChampColumn#parse_boolean
+      champ.value.in?(BOOLEAN_TRUE_VALUES)
     when 'formule'
       # pf: un sous-champ formule stocke un résultat en string ; on coerce selon
       # son type de sortie inféré pour que SOMME/MOYENNE/MAX… sur une colonne
@@ -31,6 +33,14 @@ module FormulaValues
     else
       champ.value.to_s
     end
+  end
+
+  # pf: valeur d'une ligne dont le sous-champ est absent ou vide. Une case
+  # jamais touchée est décochée (même règle que pour les conditions, cf.
+  # Champs::CheckboxChamp#blank_for_condition?) ; tout autre champ vide est
+  # ignoré par l'agrégat.
+  def self.missing_row_value(tdc)
+    tdc.type_champ == 'checkbox' ? false : nil
   end
 
   def self.typed_formula_output(value, output_type)

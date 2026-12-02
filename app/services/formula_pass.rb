@@ -152,15 +152,16 @@ class FormulaPass
   # Valeurs d'un sous-champ sur les lignes vivantes ({tdcBloc/sub_M}, pour les
   # agrégats). Une ligne vide est ignorée (comme SOMME/MAX en SQL).
   def read_sub_values(bloc_tdc, sub_tdc)
-    read_rows(bloc_tdc).filter_map do |row_id|
+    # pf: map + compact et non filter_map — seules les valeurs absentes (nil)
+    # sont écartées ; `false` (« non », case décochée) reste dans la liste.
+    read_rows(bloc_tdc).map do |row_id|
       if sub_tdc.formule?
         value = formula_value(sub_tdc, row_id)
         FormulaValues.typed_formula_output(value, sub_tdc.formule_output_type) if value.present?
       else
-        champ = champ_at(sub_tdc.stable_id, row_id)
-        champ && FormulaValues.typed_row_value(champ, sub_tdc)
+        FormulaValues.typed_row_value(champ_at(sub_tdc.stable_id, row_id), sub_tdc)
       end
-    end
+    end.compact
   end
 
   private
