@@ -54,6 +54,11 @@ if ! flock -n 9; then
   exit 0
 fi
 
+# Sous cron, le répertoire courant est $HOME : sans .ruby-version ni version globale rbenv,
+# le shim « ruby » répond « command not found » (passages du 2026-12-03). Depuis le clone,
+# rbenv prend son .ruby-version, celui qu'utilisera aussi la session de préparation.
+cd "$CATCHUP_CLONE" || echec "clone $CATCHUP_CLONE introuvable (lancer install.sh)."
+
 # --- 2. Lecture de l'état : si elle échoue, on ne touche à rien (garde fermée par défaut)
 if ! etat_json="$(ruby "$CATCHUP_RB" etat --etat "$ETAT")"; then
   echec "lecture de l'état impossible, clone laissé intact."
@@ -62,7 +67,6 @@ champ_etat() { ruby -rjson -e 'puts JSON.parse($stdin.read)[ARGV[0]].to_s' "$1" 
 ancien_sha="$(champ_etat devpf_sha)" || echec "état illisible, clone laissé intact."
 
 # --- 3. Mise à jour des références (aucun effet sur l'arbre de travail du clone)
-cd "$CATCHUP_CLONE" || echec "clone $CATCHUP_CLONE introuvable (lancer install.sh)."
 # On ne récupère d'upstream que la branche principale et les tags de release (AAAA-MM-JJ-NN).
 # « --tags » rapatrie aussi les tags annexes, qu'upstream déplace parfois (SIGN_VERIFIED, le
 # 2026-12-02) : git refuse alors d'écraser le tag local et tout le fetch sort en erreur.
