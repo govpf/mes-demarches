@@ -52,16 +52,24 @@ class OmniAuthService
     )
   end
 
+  # pf: identité reçue du provider, rafraîchie à chaque connexion (pendant OmniAuth de
+  # l'upstream #12480 sur FranceConnect) : nom, prénom ou e-mail changés chez le provider.
+  REFRESHED_IDENTITY_ATTRIBUTES = [:gender, :given_name, :family_name, :email_france_connect, :birthdate, :birthplace].freeze
+
   def self.find_or_retrieve_user_informations(provider, code)
     fetched_fci = retrieve_user_informations(provider, code)
     fci = FranceConnectInformation.find_by(france_connect_particulier_id: fetched_fci.france_connect_particulier_id) || fetched_fci
+    # pf: même sub = même compte chez le provider. L'e-mail est repris lui aussi : il n'est
+    # qu'affiché pour une FCI déjà liée, et pour une FCI non liée il doit correspondre à
+    # l'assertion dont la confiance est évaluée ci-dessous (et non à une connexion passée).
+    fci.assign_attributes(fetched_fci.slice(*REFRESHED_IDENTITY_ATTRIBUTES)) if fci.persisted?
     # pf: sécurité (F3/F4) — la confiance est transitoire (claims de l'auth courante),
     # à reporter sur la FCI persistée éventuellement retrouvée.
     fci.trusted_email_assertion = fetched_fci.trusted_email_assertion
     # pf: renseigne le provider sur la FCI ; backfill des anciennes lignes à la reconnexion.
-    # data_changed? est faux si le provider était déjà à jour → pas de save inutile.
+    # changed? est faux si identité et provider sont déjà à jour → pas de save inutile.
     fci.provider = provider
-    fci.save! if fci.persisted? && fci.data_changed?
+    fci.save! if fci.persisted? && fci.changed?
     fci
   end
 

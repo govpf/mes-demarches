@@ -8,4 +8,12 @@ class Logic::Term
   def dup_with_stable_ids(_mapping)
     self
   end
+
+  def hash
+    to_json.hash
+  end
+
+  def eql?(other)
+    hash == other.hash
+  end
 end

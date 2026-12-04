@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class WeasyprintService
-  class GenerationError < StandardError; end
+  class Error < StandardError; end
 
   def self.generate_pdf(html, options = {})
     headers = {
@@ -19,7 +19,7 @@ class WeasyprintService
     if response.success?
       response.body
     else
-      raise GenerationError, "PDF Generation failed: #{response.code} #{response.status_message}"
+      raise Error, "PDF Generation failed: #{response.code} #{response.status_message}"
     end
   end
 end

@@ -36,7 +36,7 @@ module Administrateurs
 
           begin
             pdf = WeasyprintService.generate_pdf(html, procedure_id: @procedure.id, path: request.path, user_id: current_user.id)
-          rescue WeasyprintService::GenerationError => e
+          rescue WeasyprintService::Error => e
             # pf: service PDF indisponible → message lisible dans l'aperçu plutôt qu'une 500
             Sentry.capture_exception(e)
             render plain: "La prévisualisation de l’attestation n’a pas pu être générée. Réessayez dans quelques instants.", status: :bad_gateway
@@ -98,7 +98,7 @@ module Administrateurs
       @attestation_template.assign_attributes(attestation_params)
 
       if @attestation_template.invalid?
-        flash.alert = "L’attestation contient des erreurs et n'a pas pu être enregistrée. Corriger les erreurs."
+        flash.alert = "L’attestation contient des erreurs et n’a pas pu être enregistrée. Corriger les erreurs."
       else
         # - draft just published
         if @attestation_template.published? && should_edit_draft?

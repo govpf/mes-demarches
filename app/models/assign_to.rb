@@ -1,14 +1,6 @@
 # frozen_string_literal: true
 
 class AssignTo < ApplicationRecord
-  self.ignored_columns += [
-    "instant_email_dossier_notifications_enabled",
-    "instant_email_message_notifications_enabled",
-    "instant_expert_avis_email_notifications_enabled",
-    "daily_email_notifications_enabled",
-    "weekly_email_notifications_enabled",
-  ]
-
   # pf: préférence déplacée sur instructeurs_procedures (migration 20261125090000),
   # colonne à supprimer dans une PR ultérieure
   self.ignored_columns += ["deletion_email_notifications_enabled"]

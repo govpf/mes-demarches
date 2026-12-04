@@ -117,7 +117,7 @@ module Instructeurs
     end
 
     def personnes_impliquees
-      # sort following_instructeurs (last follower on top) for the API of Agence de l'Eau Loire-Bretagne
+      # sort following_instructeurs (last follower on top) for the API of Agence de l’Eau Loire-Bretagne
       @following_instructeurs_emails = dossier.followers_instructeurs.joins(:follows).merge(Follow.order(id: :desc)).map(&:email)
       previous_followers = dossier.previous_followers_instructeurs - dossier.followers_instructeurs
       @previous_following_instructeurs_emails = previous_followers.map(&:email)
@@ -443,9 +443,7 @@ module Instructeurs
 
       @groupe_instructeur = @dossier.groupe_instructeur
 
-      @groupes_instructeurs = Kaminari.paginate_array(@groupe_instructeur.other_groupe_instructeurs)
-        .page(params[:page])
-        .per(ITEMS_PER_PAGE)
+      @groupes_instructeurs = @groupe_instructeur.other_groupe_instructeurs
     end
 
     def reaffecter
@@ -453,12 +451,17 @@ module Instructeurs
 
       new_group = dossier
         .procedure
-        .groupe_instructeurs.find(params[:groupe_instructeur_id])
+        .groupe_instructeurs.find_by(id: params[:groupe_instructeur_id])
 
-      dossier.assign_to_groupe_instructeur(new_group, DossierAssignment.modes.fetch(:manual), current_instructeur)
+      if new_group.present?
+        dossier.assign_to_groupe_instructeur(new_group, DossierAssignment.modes.fetch(:manual), current_instructeur)
 
-      flash.notice = t('instructeurs.dossiers.reaffectation', dossier_id: dossier.id, label: new_group.label)
-      redirect_to instructeur_procedure_path(procedure)
+        flash.notice = t('instructeurs.dossiers.reaffectation.success', dossier_id: dossier.id, label: new_group.label)
+        redirect_to instructeur_procedure_path(procedure)
+      else
+        flash.alert = t('instructeurs.dossiers.reaffectation.error')
+        redirect_to reaffectation_instructeur_dossier_path(dossier.procedure, dossier)
+      end
     end
 
     def pieces_jointes
@@ -683,7 +686,7 @@ module Instructeurs
       end
       if dossier_in_batch.batch_operation.present?
         Rails.logger.debug { "Redirecting because dossier ID #{params[:dossier_id]} is part of a batch operation." }
-        flash.alert = "Votre action n'a pas été effectuée, ce dossier fait parti d'un traitement de masse."
+        flash.alert = "Votre action n’a pas été effectuée, ce dossier fait parti d’un traitement de masse."
         redirect_back(fallback_location: instructeur_dossier_path(procedure, dossier_in_batch))
       end
     end

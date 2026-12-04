@@ -34,6 +34,7 @@ module ChampConditionalConcern
 
     def reset_visible # recompute after a dossier update
       remove_instance_variable :@visible if instance_variable_defined? :@visible
+      remove_instance_variable :@champs_for_condition if instance_variable_defined? :@champs_for_condition
     end
 
     private
@@ -41,6 +42,8 @@ module ChampConditionalConcern
     def champs_for_condition
       # HOTFIX: Eviter la boucle infinie visible? -> filled_champs -> project_champs_public -> visible?
       # Utiliser directement champs_by_public_id pour éviter le recalcul des champs
+      # pf: l'optimisation upstream #12511 (regroupement de dossier.filled_champs par row_id, mémorisé
+      # par champ) n'est pas reprise : elle repasse par filled_champs, donc par la boucle ci-dessus
       dossier.champs_by_public_id_for_conditions.filter { _1.row_id.nil? || _1.row_id == row_id }
     end
 
