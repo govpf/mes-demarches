@@ -3,7 +3,7 @@ fr:
   # pf: Adapté pour Microsoft @administration.gov.pf au lieu de ProConnect
   # upstream: title: Connexion ProConnect
   title: Authentification professionnelle
-  # upstream: subtitle: Contrôler l'accès à la démarche par authentification ProConnect
+  # upstream: subtitle: Contrôler l’accès à la démarche par authentification ProConnect
   subtitle: Accès restreint aux agents @administration.gov.pf
   none: Aucune restriction
   instructeurs: Administrateurs et instructeurs

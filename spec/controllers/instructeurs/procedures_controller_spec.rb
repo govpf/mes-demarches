@@ -769,22 +769,6 @@ describe Instructeurs::ProceduresController, type: :controller do
           expect(instructeur_procedure.instant_email_new_expert_avis).to eq(false)
         end
       end
-
-      # pf: préférence PF de suppression automatique, portée par instructeurs_procedures
-      context 'when updating deletion_email_notifications_enabled' do
-        let!(:instructeur_procedure) { create(:instructeurs_procedure, instructeur:, procedure:) }
-
-        before do
-          patch :update_email_notifications, params: {
-            procedure_id: procedure.id,
-            instructeurs_procedure: { deletion_email_notifications_enabled: false },
-          }
-        end
-
-        it 'updates the setting' do
-          expect(instructeur_procedure.reload.deletion_email_notifications_enabled).to eq(false)
-        end
-      end
     end
   end
 

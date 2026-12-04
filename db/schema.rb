@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_11_25_090000) do
+ActiveRecord::Schema[7.2].define(version: 2026_12_03_090000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_buffercache"
   enable_extension "pg_stat_statements"
@@ -153,20 +153,14 @@ ActiveRecord::Schema[7.2].define(version: 2026_11_25_090000) do
 
   create_table "assign_tos", id: :serial, force: :cascade do |t|
     t.datetime "created_at"
-    t.boolean "daily_email_notifications_enabled", default: false, null: false
     t.boolean "deletion_email_notifications_enabled", default: true, null: false
     t.bigint "groupe_instructeur_id"
-    t.boolean "instant_email_dossier_notifications_enabled", default: true, null: false
-    t.boolean "instant_email_message_notifications_enabled", default: true, null: false
-    t.boolean "instant_expert_avis_email_notifications_enabled", default: false
     t.integer "instructeur_id"
     t.boolean "manager", default: false
     t.datetime "updated_at"
-    t.boolean "weekly_email_notifications_enabled", default: false, null: false
     t.index ["groupe_instructeur_id", "instructeur_id"], name: "unique_couple_groupe_instructeur_instructeur", unique: true
     t.index ["groupe_instructeur_id"], name: "index_assign_tos_on_groupe_instructeur_id"
     t.index ["instructeur_id"], name: "index_assign_tos_on_instructeur_id"
-    t.check_constraint "instant_expert_avis_email_notifications_enabled IS NOT NULL", name: "assign_tos_instant_expert_avis_email_notifications_enabled_null"
   end
 
   create_table "attestation_templates", id: :serial, force: :cascade do |t|
@@ -772,6 +766,7 @@ ActiveRecord::Schema[7.2].define(version: 2026_11_25_090000) do
   end
 
   create_table "france_connect_informations", id: :serial, force: :cascade do |t|
+    t.string "birthcountry"
     t.date "birthdate"
     t.string "birthplace"
     t.datetime "created_at", null: false
@@ -840,7 +835,9 @@ ActiveRecord::Schema[7.2].define(version: 2026_11_25_090000) do
     t.text "label", null: false
     t.bigint "procedure_id", null: false
     t.jsonb "routing_rule"
+    t.boolean "unique_routing_rule", default: false, null: false
     t.datetime "updated_at", null: false
+    t.boolean "valid_routing_rule", default: false, null: false
     t.index ["closed", "procedure_id"], name: "index_groupe_instructeurs_on_closed_and_procedure_id"
     t.index ["procedure_id", "label"], name: "index_groupe_instructeurs_on_procedure_id_and_label", unique: true
     t.index ["procedure_id"], name: "index_groupe_instructeurs_on_procedure_id"
@@ -894,6 +891,9 @@ ActiveRecord::Schema[7.2].define(version: 2026_11_25_090000) do
     t.string "display_dossier_depose_notifications", default: "all", null: false
     t.string "display_dossier_modifie_notifications", default: "followed", null: false
     t.string "display_message_notifications", default: "followed", null: false
+    t.boolean "instant_email_dossier_deletion", default: true, null: false
+    t.boolean "instant_email_dossier_expiration", default: true, null: false
+    t.boolean "instant_email_dossier_expired", default: true, null: false
     t.boolean "instant_email_new_dossier", default: true, null: false
     t.boolean "instant_email_new_expert_avis", default: false, null: false
     t.boolean "instant_email_new_message", default: true, null: false

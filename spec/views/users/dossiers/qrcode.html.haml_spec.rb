@@ -16,7 +16,7 @@ describe 'users/dossiers/qrcode.html.haml', type: :view do
   end
 
   context "with dossier" do
-    let(:dossier) { create(:dossier, :with_attestation_acceptation) }
+    let(:dossier) { create(:dossier, :accepte, :with_attestation_acceptation) }
 
     context "with attestation" do
       let(:attestation) { dossier.attestation_acceptation_template.render_attributes_for(dossier: dossier) }

@@ -121,7 +121,7 @@ describe Rack::Attack, type: :request do
   end
 
   context 'verification links with wrong tokens' do
-    let(:dossier) { create(:dossier, :with_attestation_acceptation) }
+    let(:dossier) { create(:dossier, :accepte, :with_attestation_acceptation) }
     let(:wrong_path) { "/dossiers/#{dossier.id}/qrcode/01234567-89abcdef" }
 
     before { sign_in(create(:user)) }

@@ -165,7 +165,7 @@ describe API::V1::DossiersController do
       context 'when dossier (with attestation) exists and belongs to procedure' do
         let(:procedure_id) { procedure.id }
         let(:dossier_id) { dossier.id }
-        let!(:dossier) { create(:dossier, :with_entreprise, :with_attestation_acceptation, :accepte, procedure: procedure, motivation: "Motivation") }
+        let!(:dossier) { create(:dossier, :with_entreprise, :accepte, :with_attestation_acceptation, procedure: procedure, motivation: "Motivation") }
         let(:body) { JSON.parse(retour.body, symbolize_names: true) }
         subject { body[:dossier] }
 
@@ -227,7 +227,7 @@ describe API::V1::DossiersController do
             expect(subject[:siren]).to eq('440117620')
             expect(subject[:capital_social]).to eq(537_100_000)
             expect(subject[:numero_tva_intracommunautaire]).to eq('FR27440117620')
-            expect(subject[:forme_juridique]).to eq('SA à conseil d\'administration (s.a.i.)')
+            expect(subject[:forme_juridique]).to eq('SA à conseil d’administration (s.a.i.)')
             expect(subject[:forme_juridique_code]).to eq('5599')
             expect(subject[:nom_commercial]).to eq('GRTGAZ')
             expect(subject[:raison_sociale]).to eq('GRTGAZ')

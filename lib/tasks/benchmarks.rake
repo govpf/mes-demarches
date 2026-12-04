@@ -41,16 +41,51 @@ namespace :benchmarks do
     end
   end
 
+  desc 'graphql query - quick benchmark'
+  task graphql_quick: :environment do
+    query = API::V2::StoredQuery::QUERY_V2
+
+    procedure = Procedure.find(ENV.fetch('PROCEDURE_ID', 107325).to_i)
+    administrateur = procedure.administrateurs.first
+
+    variables = { "demarcheNumber": procedure.id, "includeDossiers": true, "first": 20 }
+    context = {
+      administrateur_id: administrateur.id,
+      procedure_ids: administrateur.procedure_ids,
+      write_access: true,
+    }
+    operation_name = 'getDemarche'
+
+    Rails.application.routes.default_url_options[:only_path] = true
+
+    # Nombre d'itérations depuis env ou 1 par défaut
+    iterations = ENV.fetch('ITERATIONS', 1).to_i
+
+    # Warmup
+    puts "Warmup..."
+    API::V2::Schema.execute(query:, variables:, context:, operation_name:)
+
+    puts "\nRunning #{iterations} iterations..."
+
+    Benchmark.bm(30) do |x|
+      x.report("GraphQL API (#{iterations}x):") do
+        iterations.times do
+          API::V2::Schema.execute(query:, variables:, context:, operation_name:)
+        end
+      end
+    end
+  end
+
   # Benchmark une action Rails spécifique, y compris le temps de génération des views.
-  # Optionnellement, compare avec une autre implémentation de l'action
+  # Optionnellement, compare avec une autre implémentation de l’action
   # sur la même branche ou sur deux branches git.
   #
-  # Le benchmark se fait en deux temps (2 processes ruby séparés à lancer l'un après l'autre)
+  # Le benchmark se fait en deux temps (2 processes ruby séparés à lancer l’un après l’autre)
   # en stockant les résultats intermédiaires dans un fichier.
   #
   # === Prérequis ===
   #
-  # 1. On fake l'authentification. Commenter le `before_action :authenticate_*` concerné
+  # 1. On fake l’authentification. Commenter le `before_action :authenticate_*` concerné
   #
   # 2. Override dans le controller le(s) `current_*` concernés
   #
@@ -60,10 +95,10 @@ namespace :benchmarks do
   #      @current_instructeur ||= Instructeur.find(12_345)
   #    end
   #
-  # 3. Pour se rapprocher un peu plus de l'environnement de prod, activer le cache:
-  #    `rails dev:cache` puis redémarrer le serveur (à refaire à la fin pour l'enlever)
+  # 3. Pour se rapprocher un peu plus de l’environnement de prod, activer le cache:
+  #    `rails dev:cache` puis redémarrer le serveur (à refaire à la fin pour l’enlever)
   #
-  # 4a. Pour comparer l'implémentation de deux actions sur la même branche (par ex `index` et `index_main`):
+  # 4a. Pour comparer l’implémentation de deux actions sur la même branche (par ex `index` et `index_main`):
   #    la seconde implémentation doit :
   #    - avoir une route définie (ie. `get :index_main`)
   #    - adapter les `before_action`
@@ -73,14 +108,14 @@ namespace :benchmarks do
   #
   #    rake benchmarks:action[Instructeurs::ProceduresController,index,index_main]
   #
-  # 4b. Pour comparer l'implémentation d'une même action sur 2 branches,
-  #     exécuter sur chacune d'entre elle :
+  # 4b. Pour comparer l’implémentation d’une même action sur 2 branches,
+  #     exécuter sur chacune d’entre elle :
   #
   #     rake benchmarks:action[Instructeurs::ProceduresController,index,index]
   #
   #     Attention : penser à refaire les étapes 1 et 2 sur la seconde branche !
   #
-  # 5.  Pour passer des paramètres d'urls, utiliser la variable d'environnement `PARAMS`
+  # 5.  Pour passer des paramètres d’urls, utiliser la variable d’environnement `PARAMS`
   #     sous forme key=value, séparables par des virgules :
   #
   #     rake benchmarks:action[Users::CommencerController,commencer,commencer] PARAMS=path=my-demarche,other=value

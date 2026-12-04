@@ -204,4 +204,62 @@ describe OmniAuthService do
       end
     end
   end
+
+  describe '.find_or_retrieve_user_informations (identité rafraîchie)' do
+    let(:provider) { 'microsoft' }
+    let(:sub) { 'sub-456' }
+    let(:fetched) do
+      FranceConnectInformation.new(
+        france_connect_particulier_id: sub,
+        given_name: 'Teva',
+        family_name: 'Nouveau-Nom',
+        email_france_connect: 'teva.nouveau@administration.gov.pf'
+      )
+    end
+
+    before do
+      fetched.trusted_email_assertion = false
+      allow(described_class).to receive(:retrieve_user_informations).with(provider, 'code').and_return(fetched)
+    end
+
+    context 'identité existante liée à un compte' do
+      let(:user) { create(:user, email: 'teva@administration.gov.pf') }
+      let!(:existing) do
+        create(:france_connect_information, france_connect_particulier_id: sub, user:, provider:,
+          given_name: 'Teva', family_name: 'Ancien-Nom', email_france_connect: 'teva@administration.gov.pf')
+      end
+
+      it 'reprend et persiste nom, prénom et e-mail reçus du provider' do
+        fci = described_class.find_or_retrieve_user_informations(provider, 'code')
+
+        expect(fci.id).to eq(existing.id)
+        existing.reload
+        expect(existing.family_name).to eq('Nouveau-Nom')
+        expect(existing.email_france_connect).to eq('teva.nouveau@administration.gov.pf')
+      end
+
+      it 'ne change pas l’e-mail du compte' do
+        described_class.find_or_retrieve_user_informations(provider, 'code')
+        expect(user.reload.email).to eq('teva@administration.gov.pf')
+      end
+
+      it 'porte la confiance de l’authentification courante' do
+        fci = described_class.find_or_retrieve_user_informations(provider, 'code')
+        expect(fci.trusted_email_assertion).to be(false)
+      end
+    end
+
+    context 'identité déjà à jour' do
+      let!(:existing) do
+        create(:france_connect_information, france_connect_particulier_id: sub, user: create(:user), provider:,
+          given_name: 'Teva', family_name: 'Nouveau-Nom', email_france_connect: 'teva.nouveau@administration.gov.pf',
+          gender: nil, birthdate: nil, birthplace: nil)
+      end
+
+      it 'n’enregistre rien' do
+        expect { described_class.find_or_retrieve_user_informations(provider, 'code') }
+          .not_to change { existing.reload.updated_at }
+      end
+    end
+  end
 end

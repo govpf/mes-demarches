@@ -36,7 +36,7 @@ describe ProcedureArchiveService do
             "export/",
             "export/dossier-#{dossier.id}/",
             "export/dossier-#{dossier.id}/pieces_justificatives/",
-            "export/dossier-#{dossier.id}/pieces_justificatives/attestation-dossier--05-03-2021-00-00-#{dossier.attestation.pdf.id % 10000}.pdf",
+            "export/dossier-#{dossier.id}/pieces_justificatives/attestation-dossier-#{dossier.id}-05-03-2021-00-00-#{dossier.attestation.pdf.id % 10000}.pdf",
             "export/dossier-#{dossier.id}/export-#{dossier.id}-05-03-2021-00-00-#{dossier.id % 10000}.pdf",
           ]
           expect(read_zip_entries(f.path)).to match_array(structure)
@@ -45,7 +45,7 @@ describe ProcedureArchiveService do
       end
 
       it 'retry errors files with errors' do
-        allow_any_instance_of(ActiveStorage::Attached::One).to receive(:url).and_return("https://www.demarches-simplifiees.fr/error_1")
+        allow_any_instance_of(ActiveStorage::Attached::One).to receive(:url).and_return("https://demarche.numerique.gouv.fr/error_1")
 
         VCR.use_cassette('archive/new_file_to_get_400.html') do
           service.make_and_upload_archive(archive)
@@ -131,12 +131,12 @@ describe ProcedureArchiveService do
             "export/",
             "export/dossier-#{dossier.id}/",
             "export/dossier-#{dossier.id}/pieces_justificatives/",
-            "export/dossier-#{dossier.id}/pieces_justificatives/attestation-dossier--05-03-2020-00-00-#{dossier.attestation.pdf.id % 10000}.pdf",
+            "export/dossier-#{dossier.id}/pieces_justificatives/attestation-dossier-#{dossier.id}-05-03-2020-00-00-#{dossier.attestation.pdf.id % 10000}.pdf",
             "export/dossier-#{dossier.id}/export-#{dossier.id}-05-03-2020-00-00-#{dossier.id % 10000}.pdf",
             "export/dossier-#{dossier_2020.id}/",
             "export/dossier-#{dossier_2020.id}/export-#{dossier_2020.id}-05-03-2020-00-00-#{dossier_2020.id % 10000}.pdf",
             "export/dossier-#{dossier_2020.id}/pieces_justificatives/",
-            "export/dossier-#{dossier_2020.id}/pieces_justificatives/attestation-dossier--05-03-2020-00-00-#{dossier_2020.attestation.pdf.id % 10000}.pdf",
+            "export/dossier-#{dossier_2020.id}/pieces_justificatives/attestation-dossier-#{dossier_2020.id}-05-03-2020-00-00-#{dossier_2020.attestation.pdf.id % 10000}.pdf",
           ]
           expect(read_zip_entries(f.path)).to match_array(structure)
         end

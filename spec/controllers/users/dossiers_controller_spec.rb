@@ -161,7 +161,7 @@ describe Users::DossiersController, type: :controller do
 
     context 'when the procedure has an attestation template' do
       let(:another_user) { create(:user) }
-      let!(:dossier) { create(:dossier, :with_attestation_acceptation, user: user) }
+      let!(:dossier) { create(:dossier, :accepte, :with_attestation_acceptation, user: user) }
 
       context 'when another user is connected' do
         before { sign_in(another_user) }
@@ -200,7 +200,7 @@ describe Users::DossiersController, type: :controller do
         end
 
         it 'does not show the attestation with the signed token of another dossier' do
-          other_dossier = create(:dossier, :with_attestation_acceptation)
+          other_dossier = create(:dossier, :accepte, :with_attestation_acceptation)
           get :qrcode, params: { id: dossier.id, created_at: other_dossier.verification_link_token }
           expect(response).to render_template(:qrcode)
           expect(assigns(:attestation)).to be_nil
@@ -216,7 +216,7 @@ describe Users::DossiersController, type: :controller do
 
     context 'when the procedure no longer has an attestation template' do
       let(:another_user) { create(:user) }
-      let!(:dossier) { create(:dossier, :with_attestation_acceptation, user: user) }
+      let!(:dossier) { create(:dossier, :accepte, :with_attestation_acceptation, user: user) }
 
       context 'when another user is connected' do
         before { sign_in(another_user) }
@@ -235,7 +235,7 @@ describe Users::DossiersController, type: :controller do
 
     context 'when the dossier is no longer accepted' do
       let(:another_user) { create(:user) }
-      let!(:dossier) { create(:dossier, :with_attestation_acceptation, :followed, :accepte, user: user) }
+      let!(:dossier) { create(:dossier, :accepte, :with_attestation_acceptation, :followed, :accepte, user: user) }
       before { sign_in(user) }
 
       it 'display error message' do
@@ -1893,17 +1893,17 @@ describe Users::DossiersController, type: :controller do
     end
 
     context 'when dossier is owned by signed in user' do
-      let(:dossier) { create(:dossier, :en_construction, user: user, autorisation_donnees: true) }
-      let(:common_user) { create(:user) }
-      let!(:admin_and_instructeur_admin) { create(:administrateur, user: common_user) }
+      let(:procedure) { create(:procedure) }
+      let(:dossier) { create(:dossier, :en_construction, groupe_instructeur:, user:, autorisation_donnees: true) }
+      let(:groupe_instructeur) { create(:groupe_instructeur, procedure:, instructeurs: [instructeur]) }
+      let(:instructeur) { create(:instructeur) }
 
       before do
-        dossier.procedure.administrateurs << admin_and_instructeur_admin
-        dossier.procedure.defaut_groupe_instructeur.instructeurs << admin_and_instructeur_admin.user.instructeur
+        instructeur.followed_dossiers << dossier
       end
 
-      it "notifies the user and the admin of the deletion" do
-        expect(DossierMailer).to receive(:notify_en_construction_deletion_to_administration).with(kind_of(Dossier), common_user.email).and_return(double(deliver_later: nil))
+      it "notifies the instructeur of the deletion" do
+        expect(DossierMailer).to receive(:notify_en_construction_deletion_to_administration).with(kind_of(Dossier), instructeur.email).and_return(double(deliver_later: nil))
         subject
       end
 
