@@ -736,6 +736,7 @@ fr:
         not_a_phone: 'Numéro de téléphone invalide'
         not_a_rna: 'Numéro RNA invalide'
         url: 'n’est pas un lien valide'
+        private_ip_url: 'ne doit pas pointer vers une adresse locale ou privée'
         invalid_email_format: 'est invalide. Saisir une adresse électronique valide, exemple : adresse@mail.com'
         api_response_pending: 'En attente de réponse...'
         api_response_error: 'Aucun résultat ne correspond à votre recherche.'
