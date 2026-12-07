@@ -1492,6 +1492,16 @@ describe Procedure do
     end
   end
 
+  describe 'web_hook_url' do
+    it 'refuse une adresse IP privée avec un message traduit' do
+      procedure = build(:procedure, web_hook_url: 'https://10.0.0.1/hook')
+
+      expect(procedure).not_to be_valid
+      expect(procedure.errors.full_messages_for(:web_hook_url).join).not_to include('Translation missing')
+      expect(procedure.errors.generate_message(:web_hook_url, :private_ip_url)).to eq('ne doit pas pointer vers une adresse locale ou privée')
+    end
+  end
+
   describe 'factory' do
     let(:types_de_champ) { [{ type: :yes_no }, { type: :integer_number }] }
 
