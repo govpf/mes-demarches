@@ -23,6 +23,21 @@ module Mutations
       [procedure, nil]
     end
 
+    # pf: un type soumis à un flag (formule, visa…) ne peut pas être créé sur une démarche
+    # où le flag n'est pas actif. Sans lui, l'éditeur ne propose pas le type ni n'affiche
+    # le champ correctement : c'est en ouvrant l'éditeur qu'une formule posée par le MCP
+    # a été convertie en titre de section (démarche 4054, 07/12/2026). Mieux vaut refuser
+    # tout de suite, avec la marche à suivre, que découvrir la panne en recette.
+    # Retourne nil si le type est utilisable, sinon le message d'erreur.
+    def erreur_fonctionnalite_requise(procedure, type_champ)
+      feature = TypeDeChamp::FEATURE_FLAGS[type_champ.to_s.to_sym]
+      return nil if feature.blank? || procedure.feature_enabled?(feature)
+
+      "Le type « #{type_champ} » nécessite la fonctionnalité « #{feature} », qui n'est pas activée sur la démarche " \
+        "#{procedure.id}. Demandez son activation pour cette démarche à un super-administrateur, puis recommencez : " \
+        "sans elle, l'éditeur ne propose pas ce type et le champ ne fonctionne pas."
+    end
+
     REFERENTIEL_SOURCE_KEYS = %w[table_id mode hint].freeze
     # pf: champs dérivés inférés automatiquement par validate_expression — silencieusement ignorés
     # si Claude les passe quand même (via .passthrough() sur le schéma MCP).

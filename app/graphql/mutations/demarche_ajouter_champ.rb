@@ -20,6 +20,9 @@ module Mutations
 
       return { errors: ["Type de champ inconnu : \"#{type_champ}\"."] } unless TypeDeChamp.type_champs.key?(type_champ)
 
+      feature_error = erreur_fonctionnalite_requise(procedure, type_champ)
+      return { errors: [feature_error] } if feature_error
+
       draft = procedure.draft_revision
 
       if parent_stable_id.present? && draft.coordinate_and_tdc(parent_stable_id).first.nil?
