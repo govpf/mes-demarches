@@ -23,6 +23,9 @@ module Mutations
       if type_champ.present? && type_champ != current_tdc.type_champ
         return { errors: ["Type de champ inconnu : \"#{type_champ}\"."] } unless TypeDeChamp.type_champs.key?(type_champ)
 
+        feature_error = erreur_fonctionnalite_requise(procedure, type_champ)
+        return { errors: [feature_error] } if feature_error
+
         # pf: on RÉUTILISE (sans la refactorer ni la déplacer) la logique de l'éditeur upstream
         # qui détermine les types cibles compatibles, via sa constante publique ACCEPTED_TYPES
         # (dérivée de Columns::ChampColumn::CAST) + les garde-fous routage/éligibilité de la

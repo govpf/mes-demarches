@@ -84,6 +84,30 @@ RSpec.describe 'Mutations MCP construction de champs', type: :graphql do
       end
     end
 
+    # pf: un type soumis à un flag est refusé tant que le flag n'est pas actif sur la
+    # démarche (cas 4054 : formule ajoutée par le MCP sans le flag, convertie ensuite
+    # en titre de section à l'ouverture de l'éditeur).
+    context 'type soumis à un flag non activé sur la démarche' do
+      let(:variables) do
+        { input: { demarche: { number: procedure.id }, typeChamp: 'formule', libelle: 'Total' } }
+      end
+
+      it "refuse l'ajout en nommant la fonctionnalité à activer" do
+        expect(data[:demarcheAjouterChamp][:champStableId]).to be_nil
+        expect(data[:demarcheAjouterChamp][:errors].first[:message]).to include('fonctionnalité « formule »')
+        expect(procedure.draft_revision.reload.types_de_champ.map(&:libelle)).not_to include('Total')
+      end
+
+      context 'puis activé' do
+        before { Flipper.enable_actor(:formule, procedure) }
+
+        it "accepte l'ajout" do
+          expect(data[:demarcheAjouterChamp][:errors]).to be_nil
+          expect(procedure.draft_revision.reload.types_de_champ.find { _1.libelle == 'Total' }).to be_formule
+        end
+      end
+    end
+
     context 'type inconnu' do
       let(:variables) do
         { input: { demarche: { number: procedure.id }, typeChamp: 'pas_un_type', libelle: 'X' } }
@@ -141,6 +165,8 @@ RSpec.describe 'Mutations MCP construction de champs', type: :graphql do
 
     # pf: options source RDP (table_id/mode/hint) routées vers configurer_source!
     context 'champ referentiel_de_polynesie avec options source' do
+      before { Flipper.enable_actor(:referentiel_de_polynesie, procedure) }
+
       let(:query) do
         <<-GRAPHQL
         mutation($input: DemarcheAjouterChampInput!) {
@@ -503,6 +529,8 @@ RSpec.describe 'Mutations MCP construction de champs', type: :graphql do
         ])
       end
       let(:stable_id) { procedure.draft_revision.types_de_champ.find { _1.libelle == 'Double' }.stable_id }
+
+      before { Flipper.enable_actor(:formule, procedure) }
       let(:variables) do
         {
           input: {
@@ -518,6 +546,18 @@ RSpec.describe 'Mutations MCP construction de champs', type: :graphql do
         source = procedure.draft_revision.types_de_champ.find { _1.libelle == 'Source' }
         expect(tdc.type_champ).to eq('formule')
         expect(tdc.formule_expression).to eq("{tdc#{source.stable_id}} * 2")
+      end
+    end
+
+    context 'changement vers un type soumis à un flag non activé' do
+      let(:variables) do
+        { input: { demarche: { number: procedure.id }, stableId: stable_id.to_s, typeChamp: 'visa' } }
+      end
+
+      it 'est refusé en nommant la fonctionnalité à activer' do
+        expect(data[:demarcheModifierChamp][:champStableId]).to be_nil
+        expect(data[:demarcheModifierChamp][:errors].first[:message]).to include('fonctionnalité « visa »')
+        expect(procedure.draft_revision.reload.types_de_champ.first.type_champ).to eq('text')
       end
     end
 
