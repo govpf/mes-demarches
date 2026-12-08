@@ -122,6 +122,37 @@ describe TypesDeChamp::FormuleTypeDeChamp do
     end
   end
 
+  # pf: Un champ formule converti en titre (éditeur ouvert sans le flag formule :
+  # le type courant n'était pas proposé, le premier type de la liste a été enregistré)
+  # garde son expression dans ses options. Le repasser en formule ne doit pas être
+  # refusé pour « référence en avant » : la portée doit être évaluée comme pour une
+  # formule, pas d'après l'ancien type lu dans la révision.
+  describe 'retour au type formule d\'un champ qui a gardé son expression' do
+    let(:procedure) {
+      create(:procedure, types_de_champ_public: [
+        { type: :integer_number, libelle: 'Source' },
+        { type: :formule, libelle: 'Double' },
+      ])
+    }
+    let(:revision) { procedure.draft_revision }
+    let(:source_tdc) { revision.types_de_champ_public.find { |t| t.libelle == 'Source' } }
+    let(:formule_tdc) { revision.types_de_champ_public.find { |t| t.libelle == 'Double' } }
+
+    before do
+      formule_tdc.update!(formule_expression: "{tdc#{source_tdc.stable_id}} * 2")
+      formule_tdc.update_column(:type_champ, TypeDeChamp.type_champs.fetch(:header_section))
+    end
+
+    it 'accepte de redevenir une formule' do
+      tdc = TypeDeChamp.find(formule_tdc.id)
+      expect(tdc.type_champ).to eq('header_section')
+      expect(tdc.formule_expression).to eq("{tdc#{source_tdc.stable_id}} * 2")
+
+      tdc.type_champ = TypeDeChamp.type_champs.fetch(:formule)
+      expect(tdc).to be_valid, tdc.errors.full_messages.join(', ')
+    end
+  end
+
   # pf: Une formule ne peut référencer que des TDC situés AVANT elle dans
   # le formulaire. L'éditeur frontend filtre déjà les variables proposées,
   # mais on verrouille au backend pour résister aux déplacements de TDC

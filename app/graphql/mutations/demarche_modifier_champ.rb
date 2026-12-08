@@ -51,10 +51,10 @@ module Mutations
 
       type_de_champ = draft.find_and_ensure_exclusive_use(stable_id)
 
-      # pf: limitation connue — si on change `type_champ` ET fournit `options` dans le même
-      # appel, les options sont validées contre l'ANCIEN type (le nouveau type n'est appliqué
-      # qu'au save). Pour configurer les options d'un nouveau type, faire deux appels
-      # (changer le type, puis poser les options). À améliorer si le besoin se confirme.
+      # pf: le nouveau type est appliqué AVANT les options, pour qu'elles soient contrôlées
+      # d'après lui (ex. repasser un titre en formule en lui donnant son expression).
+      type_de_champ.assign_attributes(attrs)
+
       if options.present?
         # pf: extraire table_id/mode/hint et les router vers configurer_source! (BaserowReferentiel),
         # puis passer les options restantes (ex: drop_down_other) au chemin générique appliquer_options!.
@@ -67,8 +67,6 @@ module Mutations
           return { errors: [error] } if error
         end
       end
-
-      type_de_champ.assign_attributes(attrs)
 
       if type_de_champ.save
         { champ_stable_id: stable_id.to_s }
