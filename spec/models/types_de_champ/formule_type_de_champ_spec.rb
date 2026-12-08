@@ -317,6 +317,47 @@ describe TypesDeChamp::FormuleTypeDeChamp do
   end
 
   describe '#infer_output_type' do
+    # pf: Dentaku ne type pas une référence de champ (Identifier → type nil) ;
+    # SI prend le type de sa branche gauche. Sans résolution des références, un
+    # SI dont les branches sont des champs texte retombait sur « number » et la
+    # valeur texte s'affichait 0 (3899, « Pays d'origine », 08/12/2026).
+    context 'avec un SI dont les branches sont des références de champ' do
+      let(:procedure) do
+        create(:procedure, types_de_champ_public: [
+          { type: :drop_down_list, libelle: 'Provenance', options: ['Nouvelle-Zélande', 'Autre pays'] },
+          { type: :pays, libelle: 'Pays de provenance' },
+          { type: :integer_number, libelle: 'Quantité' },
+          { type: :decimal_number, libelle: 'Poids' },
+          { type: :formule, libelle: 'Résultat' },
+        ])
+      end
+      let(:revision) { procedure.draft_revision }
+      let(:tdc) { revision.types_de_champ_public.find { _1.libelle == 'Résultat' } }
+      let(:ref) { -> (libelle) { "{tdc#{revision.types_de_champ_public.find { _1.libelle == libelle }.stable_id}}" } }
+
+      def type_infere(expression)
+        tdc.formule_expression = expression
+        expect(tdc).to be_valid, tdc.errors.full_messages.join(', ')
+        tdc.formule_output_type
+      end
+
+      it 'infère string pour des branches texte' do
+        expect(type_infere("SI(#{ref['Provenance']} == \"Autre pays\", #{ref['Pays de provenance']}, #{ref['Provenance']})")).to eq('string')
+      end
+
+      it 'infère number pour des branches numériques' do
+        expect(type_infere("SI(#{ref['Quantité']} > 10, #{ref['Quantité']}, #{ref['Poids']})")).to eq('number')
+      end
+
+      it 'traverse les SI imbriqués' do
+        expect(type_infere("SI(#{ref['Quantité']} > 10, SI(#{ref['Quantité']} > 20, #{ref['Provenance']}, \"moyen\"), \"petit\")")).to eq('string')
+      end
+
+      it 'garde le type d\'un littéral en branche gauche' do
+        expect(type_infere("SI(#{ref['Quantité']} > 10, \"grand\", #{ref['Provenance']})")).to eq('string')
+      end
+    end
+
     context 'with arithmetic expression' do
       let(:expression) { '1 + 2' }
 
