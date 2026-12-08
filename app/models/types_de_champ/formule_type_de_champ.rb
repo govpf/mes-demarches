@@ -225,7 +225,7 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
     # Cas spécial : une expression qui est JUSTE une référence nue `{champ}`
     # a un AST de type Identifier sans info de type — on regarde le type du
     # champ référencé. Sinon, on se base sur l'AST (logical, string, numeric).
-    @type_de_champ.formule_output_type = infer_output_type_from_reference(expression) || infer_output_type(ast_node)
+    @type_de_champ.formule_output_type = infer_output_type_from_reference(expression) || infer_output_type(ast_node, ref_map)
   rescue Dentaku::ParseError, Dentaku::TokenizerError => e
     @type_de_champ.errors.add(:formule_expression, :invalid_syntax,
                               detail: FormulaLanguage.translate_error(e))
@@ -239,13 +239,30 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
   # donc une formule `SI(cond, "OK", "KO")` ressort :string et est correctement
   # mappée à 'string'. Idem pour les autres fonctions (CONCATENER → :string,
   # SOMME → :numeric, etc.) via les alias des classes natives.
-  def infer_output_type(ast_node)
-    case ast_node&.type
-    when :logical then 'boolean'
-    when :string then 'string'
-    when :datetime then 'datetime'
-    when :date then 'date'
-    else 'number' # :numeric, nil, ou inconnu → fallback number
+  def infer_output_type(ast_node, ref_map = {})
+    output_type_of(ast_node, ref_map) || 'number' # :numeric, nil, ou inconnu → fallback number
+  end
+
+  # pf: Dentaku ne type pas une référence de champ (Identifier → type nil), et
+  # SI/IF prend le type de sa branche gauche : `SI(cond, {Texte}, {Texte})` ressortait
+  # nil, donc « number », et la valeur texte s'affichait 0. On résout donc le type
+  # d'une référence d'après le champ référencé (même règle que pour une référence
+  # nue), et pour un SI on regarde la branche gauche puis la droite.
+  def output_type_of(node, ref_map)
+    case node
+    when Dentaku::AST::Identifier
+      ref = ref_map[node.identifier.to_s]
+      ref && !ref.include?('/') ? output_type_of_reference(ref) : nil
+    when Dentaku::AST::If
+      output_type_of(node.left, ref_map) || output_type_of(node.right, ref_map)
+    else
+      case node&.type
+      when :logical then 'boolean'
+      when :string then 'string'
+      when :datetime then 'datetime'
+      when :date then 'date'
+      when :numeric then 'number'
+      end
     end
   end
 
@@ -256,7 +273,12 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
     # pf: ce motif teste la FORME de l'expression entière (une seule référence nue), pas une extraction de références : il reste donc hors FormulaReferences.
     return nil unless expression.strip.match?(/\A\{[^}]+\}\z/)
 
-    ref = expression.strip[1..-2].strip
+    output_type_of_reference(expression.strip[1..-2].strip)
+  end
+
+  # pf: type de sortie d'une référence {tdcN} d'après le champ référencé ; nil si
+  # la référence ne désigne pas un champ de la révision (colonne système…).
+  def output_type_of_reference(ref)
     revision = @type_de_champ.revisions.last
     return nil if revision.nil?
 
