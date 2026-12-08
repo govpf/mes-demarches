@@ -4,8 +4,12 @@
 # quels blocs répétables une formule a le droit de référencer, selon sa
 # coordonnée dans la révision. Déménagée depuis ProcedureRevisionTypeDeChamp.
 class FormulaReferenceScope
-  def initialize(coordinate)
+  # `formule: true` : la portée est calculée comme pour une formule même si la
+  # révision porte encore un autre type pour ce champ (champ en train de redevenir
+  # une formule — la validation voit le nouveau type, la révision l'ancien).
+  def initialize(coordinate, formule: false)
     @coordinate = coordinate
+    @formule = formule
   end
 
   # Building block — colonnes "hors bloc" pour une formule (parents + system).
@@ -14,7 +18,7 @@ class FormulaReferenceScope
   # (collision warning, available_in_repetition_context?). Hors bloc,
   # équivalent à #columns puisqu'il n'y a pas de notion de sibling.
   def parent_columns
-    return [] unless type_de_champ.formule?
+    return [] unless formule?
 
     # System columns: always available
     # pf: restreintes à la liste blanche de FormulaSystemColumns (seules
@@ -81,7 +85,7 @@ class FormulaReferenceScope
   # Pour une formule dans un bloc répétable, inclut les siblings (champs antérieurs
   # de la même ligne) en plus des parents hors bloc.
   def columns
-    return [] unless type_de_champ.formule?
+    return [] unless formule?
 
     parent_columns = self.parent_columns
 
@@ -119,6 +123,8 @@ class FormulaReferenceScope
   end
 
   private
+
+  def formule? = @formule || type_de_champ.formule?
 
   delegate :revision, :procedure, :position, :parent, :private?, :in_repetition?,
     :parent_type_de_champ, :upper_coordinates, :type_de_champ, to: :@coordinate, private: true

@@ -493,6 +493,34 @@ RSpec.describe 'Mutations MCP construction de champs', type: :graphql do
       end
     end
 
+    context 'changement de type et options du nouveau type dans le même appel' do
+      # pf: les options doivent être contrôlées d'après le NOUVEAU type (cas d'un titre
+      # à repasser en formule en lui donnant son expression).
+      let(:procedure) do
+        create(:procedure, administrateurs: [admin], types_de_champ_public: [
+          { type: :integer_number, libelle: 'Source' },
+          { type: :header_section, libelle: 'Double' },
+        ])
+      end
+      let(:stable_id) { procedure.draft_revision.types_de_champ.find { _1.libelle == 'Double' }.stable_id }
+      let(:variables) do
+        {
+          input: {
+            demarche: { number: procedure.id }, stableId: stable_id.to_s, typeChamp: 'formule',
+                             options: { formule_expression: '{Source} * 2' },
+          },
+        }
+      end
+
+      it 'applique le type puis les options' do
+        expect(data[:demarcheModifierChamp][:errors]).to be_nil
+        tdc = procedure.draft_revision.reload.types_de_champ.find { _1.libelle == 'Double' }
+        source = procedure.draft_revision.types_de_champ.find { _1.libelle == 'Source' }
+        expect(tdc.type_champ).to eq('formule')
+        expect(tdc.formule_expression).to eq("{tdc#{source.stable_id}} * 2")
+      end
+    end
+
     context 'changement de type sur un champ seulement en brouillon' do
       # Aucune restriction : le champ n'est pas encore publié, aucun dossier existant à migrer
       let(:variables) do
