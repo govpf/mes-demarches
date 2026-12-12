@@ -101,4 +101,36 @@ describe ChampConditionalConcern do
       end
     end
   end
+
+  # pf: une case à cocher jamais enregistrée (annotation ajoutée après coup, ou jamais touchée) n'existe pas
+  # en base ; la condition « case = non » doit la traiter comme décochée, sinon le champ conditionné reste masqué
+  # (et son caractère obligatoire ne bloque plus la décision). Cas DBS 3899 : « Pas de laissez-passer ».
+  describe 'source case à cocher absente en base' do
+    let(:procedure) do
+      create(:procedure, types_de_champ_private: [
+        { type: :checkbox, stable_id: 10, libelle: 'Pas de laissez-passer' },
+        { type: :piece_justificative, stable_id: 11, mandatory: true, condition: ds_eq(champ_value(10), constant(false)) },
+      ])
+    end
+    let(:dossier) do
+      create(:dossier, :en_instruction, procedure:).tap do |d|
+        d.champs.where(stable_id: 10).destroy_all # comme une annotation ajoutée après la création du dossier
+        d.reload
+      end
+    end
+    let(:annotation) { dossier.project_champs_private.find { _1.stable_id == 11 } }
+
+    it 'rend le champ conditionné visible, donc obligatoire' do
+      expect(dossier.champs.where(stable_id: 10)).to be_empty
+      expect(annotation.visible?).to be(true)
+      expect(dossier.any_annotations_privees_with_errors?).to be(true)
+    end
+
+    it 'masque le champ conditionné quand la case est cochée' do
+      dossier.project_champs_private.find { _1.stable_id == 10 }.update!(value: 'true')
+      dossier.reload
+      expect(annotation.visible?).to be(false)
+      expect(dossier.any_annotations_privees_with_errors?).to be(false)
+    end
+  end
 end
