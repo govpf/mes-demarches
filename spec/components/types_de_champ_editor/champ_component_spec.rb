@@ -135,6 +135,33 @@ describe TypesDeChampEditor::ChampComponent, type: :component do
     it 'has formule in FEATURE_FLAGS' do
       expect(TypeDeChamp::FEATURE_FLAGS[:formule]).to eq(:formule)
     end
+
+    # pf: sans le flag, le type courant doit rester proposé. Sinon la liste
+    # déroulante affiche le premier type (titre de section) et la moindre
+    # sauvegarde du champ le convertit, en perdant la formule (cas 4054, 07/12/2026).
+    context 'flag désactivé pour la démarche' do
+      let(:procedure) do
+        create(:procedure, types_de_champ_public: [{ type: :text, libelle: 'Nom' }, { type: :formule, libelle: 'Total' }])
+      end
+      let(:types_proposes) do
+        lambda do |libelle|
+          tdc = procedure.draft_revision.types_de_champ.find { _1.libelle == libelle }
+          coordinate = procedure.draft_revision.coordinate_for(tdc)
+          component = described_class.new(coordinate:, upper_coordinates: [])
+          TypeDeChamp.type_champs.keys.filter { component.send(:filter_featured_type_champ, _1) }
+        end
+      end
+
+      before { Flipper.disable(:formule) }
+
+      it 'propose toujours « formule » pour un champ formule' do
+        expect(types_proposes.call('Total')).to include('formule')
+      end
+
+      it 'ne propose pas « formule » pour un autre champ' do
+        expect(types_proposes.call('Nom')).not_to include('formule')
+      end
+    end
   end
 
   # pf: la liste de colonnes alimente l'autocomplete de l'éditeur formule.

@@ -122,6 +122,37 @@ describe TypesDeChamp::FormuleTypeDeChamp do
     end
   end
 
+  # pf: Un champ formule converti en titre (éditeur ouvert sans le flag formule :
+  # le type courant n'était pas proposé, le premier type de la liste a été enregistré)
+  # garde son expression dans ses options. Le repasser en formule ne doit pas être
+  # refusé pour « référence en avant » : la portée doit être évaluée comme pour une
+  # formule, pas d'après l'ancien type lu dans la révision.
+  describe 'retour au type formule d\'un champ qui a gardé son expression' do
+    let(:procedure) {
+      create(:procedure, types_de_champ_public: [
+        { type: :integer_number, libelle: 'Source' },
+        { type: :formule, libelle: 'Double' },
+      ])
+    }
+    let(:revision) { procedure.draft_revision }
+    let(:source_tdc) { revision.types_de_champ_public.find { |t| t.libelle == 'Source' } }
+    let(:formule_tdc) { revision.types_de_champ_public.find { |t| t.libelle == 'Double' } }
+
+    before do
+      formule_tdc.update!(formule_expression: "{tdc#{source_tdc.stable_id}} * 2")
+      formule_tdc.update_column(:type_champ, TypeDeChamp.type_champs.fetch(:header_section))
+    end
+
+    it 'accepte de redevenir une formule' do
+      tdc = TypeDeChamp.find(formule_tdc.id)
+      expect(tdc.type_champ).to eq('header_section')
+      expect(tdc.formule_expression).to eq("{tdc#{source_tdc.stable_id}} * 2")
+
+      tdc.type_champ = TypeDeChamp.type_champs.fetch(:formule)
+      expect(tdc).to be_valid, tdc.errors.full_messages.join(', ')
+    end
+  end
+
   # pf: Une formule ne peut référencer que des TDC situés AVANT elle dans
   # le formulaire. L'éditeur frontend filtre déjà les variables proposées,
   # mais on verrouille au backend pour résister aux déplacements de TDC
@@ -317,6 +348,75 @@ describe TypesDeChamp::FormuleTypeDeChamp do
   end
 
   describe '#infer_output_type' do
+    # pf: Dentaku ne type pas une référence de champ (Identifier → type nil) ;
+    # SI prend le type de sa branche gauche. Sans résolution des références, un
+    # SI dont les branches sont des champs texte retombait sur « number » et la
+    # valeur texte s'affichait 0 (3899, « Pays d'origine », 08/12/2026).
+    context 'avec un SI dont les branches sont des références de champ' do
+      let(:procedure) do
+        create(:procedure, types_de_champ_public: [
+          { type: :drop_down_list, libelle: 'Provenance', options: ['Nouvelle-Zélande', 'Autre pays'] },
+          { type: :pays, libelle: 'Pays de provenance' },
+          { type: :integer_number, libelle: 'Quantité' },
+          { type: :decimal_number, libelle: 'Poids' },
+          { type: :commune_de_polynesie, libelle: 'Commune' },
+          { type: :formule, libelle: 'Résultat' },
+        ])
+      end
+      let(:revision) { procedure.draft_revision }
+      let(:tdc) { revision.types_de_champ_public.find { _1.libelle == 'Résultat' } }
+      let(:ref) { -> (libelle) { "{tdc#{revision.types_de_champ_public.find { _1.libelle == libelle }.stable_id}}" } }
+
+      def type_infere(expression)
+        tdc.formule_expression = expression
+        expect(tdc).to be_valid, tdc.errors.full_messages.join(', ')
+        tdc.formule_output_type
+      end
+
+      it 'infère string pour des branches texte' do
+        expect(type_infere("SI(#{ref['Provenance']} == \"Autre pays\", #{ref['Pays de provenance']}, #{ref['Provenance']})")).to eq('string')
+      end
+
+      it 'infère number pour des branches numériques' do
+        expect(type_infere("SI(#{ref['Quantité']} > 10, #{ref['Quantité']}, #{ref['Poids']})")).to eq('number')
+      end
+
+      it 'traverse les SI imbriqués' do
+        expect(type_infere("SI(#{ref['Quantité']} > 10, SI(#{ref['Quantité']} > 20, #{ref['Provenance']}, \"moyen\"), \"petit\")")).to eq('string')
+      end
+
+      # pf: une référence {tdcN/chemin} ou une colonne système prend le type de
+      # la colonne que l'évaluateur lira, seule ou en branche de SI.
+      it 'infère string pour des branches {tdcN/chemin} texte' do
+        ile = "{tdc#{revision.types_de_champ_public.find { _1.libelle == 'Commune' }.stable_id}/ile}"
+        expect(type_infere(ile)).to eq('string')
+        expect(type_infere("SI(#{ref['Quantité']} > 10, #{ile}, #{ile})")).to eq('string')
+      end
+
+      it 'infère number pour des branches {tdcN/chemin} numériques' do
+        code_postal = "{tdc#{revision.types_de_champ_public.find { _1.libelle == 'Commune' }.stable_id}/code_postal}"
+        expect(type_infere("SI(#{ref['Quantité']} > 10, #{code_postal}, \"\")")).to eq('number')
+      end
+
+      it 'donne le même type à une référence à chemin, nue ou en branche de SI' do
+        code_postal = "{tdc#{revision.types_de_champ_public.find { _1.libelle == 'Commune' }.stable_id}/code_postal}"
+        expect(type_infere(code_postal)).to eq('number')
+      end
+
+      it 'infère le type d\'une colonne système en branche de SI' do
+        expect(type_infere("SI(#{ref['Quantité']} > 10, {dossier_state}, {dossier_state})")).to eq('string')
+        expect(type_infere("SI(#{ref['Quantité']} > 10, {dossier_number}, {dossier_number})")).to eq('number')
+      end
+
+      it 'ne laisse pas un littéral vide en branche droite retyper un nombre lu par chemin' do
+        expect(type_infere("SI(#{ref['Quantité']} > 10, {dossier_number}, \"\")")).to eq('number')
+      end
+
+      it 'garde le type d\'un littéral en branche gauche' do
+        expect(type_infere("SI(#{ref['Quantité']} > 10, \"grand\", #{ref['Provenance']})")).to eq('string')
+      end
+    end
+
     context 'with arithmetic expression' do
       let(:expression) { '1 + 2' }
 

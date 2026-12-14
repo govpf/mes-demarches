@@ -120,7 +120,9 @@ class FormulaDependencyGraph
     coordinate = stable_id && @coordinates[stable_id]
     return false if coordinate.nil?
 
-    allowed = FormulaReferenceScope.new(coordinate).allowed_stable_ids
+    # Appelé par la validation d'une formule : portée de formule, quel que soit
+    # le type que la révision porte encore pour ce champ.
+    allowed = FormulaReferenceScope.new(coordinate, formule: true).allowed_stable_ids
     FormulaReferences.scan(expression).any? { _1.champ? && !allowed.include?(_1.stable_id) }
   end
 

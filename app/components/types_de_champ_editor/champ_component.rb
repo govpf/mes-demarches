@@ -276,7 +276,13 @@ class TypesDeChampEditor::ChampComponent < ApplicationComponent
     end
   end
 
+  # pf: le type courant du champ reste toujours proposé, même si son flag n'est
+  # pas (ou plus) actif pour la démarche. Sinon la liste déroulante affiche le
+  # premier type de la liste (titre de section) et la moindre sauvegarde du champ
+  # le convertit en perdant sa nature (formule, visa… — cas 4054 du 07/12/2026).
   def filter_featured_type_champ(type_champ)
+    return true if type_champ == type_de_champ.type_champ
+
     feature_name = TypeDeChamp::FEATURE_FLAGS[type_champ.to_sym]
     feature_name.blank? || procedure.feature_enabled?(feature_name)
   end

@@ -92,6 +92,21 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
     ]
   end
 
+  # pf: type de sortie de l'expression, les références étant résolues dans
+  # `revision` (et non dans la dernière révision du champ, comme à la validation).
+  # nil si l'expression est vide ou ne s'analyse pas. Sans effet de bord : sert à
+  # la tâche de rattrapage, qui recalcule le type sans repasser par la validation.
+  def output_type_in(revision, known_types: {})
+    expression = @type_de_champ.formule_expression.to_s.strip
+    return nil if expression.blank?
+
+    ast_node, ref_map = ast_with_references(expression)
+    scope = TypeScope.new(revision, known_types)
+    infer_output_type_from_reference(expression, scope) || infer_output_type(ast_node, ref_map, scope)
+  rescue Dentaku::ParseError, Dentaku::TokenizerError
+    nil
+  end
+
   private
 
   def column_type_from_output
@@ -188,14 +203,7 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
     # Chaque référence reçoit un placeholder unique (ref_map placeholder →
     # référence d'origine) pour que l'analyse de l'AST puisse remonter au TDC
     # référencé (cf. détection de condition non booléenne ci-dessous).
-    ref_map = {}
-    testable = FormulaReferences.gsub(expression) do |ref, _match|
-      placeholder = "__ref_#{ref_map.size + 1}__"
-      ref_map[placeholder] = ref.raw
-      placeholder
-    end
-    calculator = FormulaLanguage.calculator
-    ast_node = calculator.ast(testable)
+    ast_node, ref_map = ast_with_references(expression)
 
     # pf: has_clock est calcule via l'AST (pas via regex) pour eviter les
     # faux positifs quand un nom de fonction clock apparait dans un litteraal
@@ -225,7 +233,8 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
     # Cas spécial : une expression qui est JUSTE une référence nue `{champ}`
     # a un AST de type Identifier sans info de type — on regarde le type du
     # champ référencé. Sinon, on se base sur l'AST (logical, string, numeric).
-    @type_de_champ.formule_output_type = infer_output_type_from_reference(expression) || infer_output_type(ast_node)
+    scope = TypeScope.new(@type_de_champ.revisions.last, {})
+    @type_de_champ.formule_output_type = infer_output_type_from_reference(expression, scope) || infer_output_type(ast_node, ref_map, scope)
   rescue Dentaku::ParseError, Dentaku::TokenizerError => e
     @type_de_champ.errors.add(:formule_expression, :invalid_syntax,
                               detail: FormulaLanguage.translate_error(e))
@@ -234,33 +243,85 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
     # les variables seront résolues au calcul.
   end
 
+  # pf: remplace chaque {référence} par un identifiant fictif unique et renvoie
+  # [AST Dentaku, { identifiant => référence d'origine }].
+  def ast_with_references(expression)
+    ref_map = {}
+    testable = FormulaReferences.gsub(expression) do |ref, _match|
+      placeholder = "__ref_#{ref_map.size + 1}__"
+      ref_map[placeholder] = ref.raw
+      placeholder
+    end
+    [FormulaLanguage.calculator.ast(testable), ref_map]
+  end
+
+  # pf: contexte de résolution des références pour l'inférence du type de sortie.
+  # `known_types` ({ stable_id => type }) prime sur le type enregistré d'une
+  # formule référencée : la tâche de rattrapage y range les types qu'elle vient
+  # de recalculer. Le résolveur de colonnes n'est construit qu'à la demande
+  # (références {tdcN/chemin} et colonnes système).
+  TypeScope = Struct.new(:revision, :known_types) do
+    def column(ref)
+      return nil if revision.nil?
+
+      @resolver ||= FormulaColumnResolver.new(revision)
+      @resolver.resolve_with_path(ref).first
+    end
+  end
+
   # pf: Inférence du type de sortie depuis l'AST Dentaku.
   # SI / IF nativement délègue au type de sa branche `left` (cf. Dentaku::AST::If#type),
   # donc une formule `SI(cond, "OK", "KO")` ressort :string et est correctement
   # mappée à 'string'. Idem pour les autres fonctions (CONCATENER → :string,
   # SOMME → :numeric, etc.) via les alias des classes natives.
-  def infer_output_type(ast_node)
-    case ast_node&.type
-    when :logical then 'boolean'
-    when :string then 'string'
-    when :datetime then 'datetime'
-    when :date then 'date'
-    else 'number' # :numeric, nil, ou inconnu → fallback number
+  def infer_output_type(ast_node, ref_map, scope)
+    output_type_of(ast_node, ref_map, scope) || 'number' # :numeric, nil, ou inconnu → fallback number
+  end
+
+  # pf: Dentaku ne type pas une référence de champ (Identifier → type nil), et
+  # SI/IF prend le type de sa branche gauche : `SI(cond, {Texte}, {Texte})` ressortait
+  # nil, donc « number », et la valeur texte s'affichait 0. On résout donc le type
+  # d'une référence d'après le champ référencé (même règle que pour une référence
+  # nue), et pour un SI on regarde la branche gauche puis la droite.
+  def output_type_of(node, ref_map, scope)
+    case node
+    when Dentaku::AST::Identifier
+      ref = ref_map[node.identifier.to_s]
+      ref && output_type_of_reference(ref, scope)
+    when Dentaku::AST::If
+      output_type_of(node.left, ref_map, scope) || output_type_of(node.right, ref_map, scope)
+    else
+      case node&.type
+      when :logical then 'boolean'
+      when :string then 'string'
+      when :datetime then 'datetime'
+      when :date then 'date'
+      when :numeric then 'number'
+      end
     end
   end
 
   # pf: si l'expression est exactement `{référence}` (une seule référence nue),
   # le type de sortie est celui du champ référencé. Retourne nil si l'expression
   # n'est pas de cette forme (l'AST Dentaku prendra alors le relais).
-  def infer_output_type_from_reference(expression)
+  def infer_output_type_from_reference(expression, scope)
     # pf: ce motif teste la FORME de l'expression entière (une seule référence nue), pas une extraction de références : il reste donc hors FormulaReferences.
     return nil unless expression.strip.match?(/\A\{[^}]+\}\z/)
 
-    ref = expression.strip[1..-2].strip
-    revision = @type_de_champ.revisions.last
-    return nil if revision.nil?
+    output_type_of_reference(expression.strip[1..-2].strip, scope)
+  end
 
-    referenced_tdc = find_referenced_tdc(ref, revision)
+  # pf: type de sortie d'une référence ; nil si elle ne désigne rien de typable
+  # dans la révision (référence inconnue, bloc répétable ou colonne d'un bloc).
+  # - {tdcN} : d'après le champ référencé ;
+  # - {tdcN/chemin} et colonnes système : d'après le type de la Column que
+  #   l'évaluateur lira (FormulaColumnResolver), donc le type de la valeur
+  #   réellement injectée par FormulaValues.typed.
+  def output_type_of_reference(ref, scope)
+    return nil if scope.revision.nil?
+    return output_type_of_column(scope.column(ref)) unless ref.match?(/\Atdc\d+\z/)
+
+    referenced_tdc = find_referenced_tdc(ref, scope.revision)
     return nil if referenced_tdc.nil?
 
     case referenced_tdc.type_champ
@@ -270,9 +331,21 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
       'number'
     when 'formule'
       # Transitivité : on hérite du type inféré du champ formule référencé
-      referenced_tdc.formule_output_type
+      scope.known_types.fetch(referenced_tdc.stable_id) { referenced_tdc.formule_output_type }
     else
       'string'
+    end
+  end
+
+  # pf: même table que pour un champ référencé directement : nombre, booléen,
+  # sinon texte (les dates restent « string », comme pour une référence {Date}).
+  def output_type_of_column(column)
+    return nil unless column.is_a?(Column)
+
+    case column.type
+    when :integer, :decimal then 'number'
+    when :boolean then 'boolean'
+    else 'string'
     end
   end
 
