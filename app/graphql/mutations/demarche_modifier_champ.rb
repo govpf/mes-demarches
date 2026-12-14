@@ -52,6 +52,22 @@ module Mutations
       attrs[:type_champ] = type_champ if type_champ.present?
       return { errors: ["Aucune modification fournie."] } if attrs.empty? && options.blank?
 
+      # pf: tout ou rien. La configuration d'une source de référentiel enregistre le champ
+      # et son référentiel avant que les options restantes ne soient contrôlées : sans
+      # transaction, un appel pouvait renvoyer une erreur en ayant déjà changé le type.
+      result = nil
+      ActiveRecord::Base.transaction(requires_new: true) do
+        result = appliquer_modifications(draft, stable_id, attrs, options)
+        raise ActiveRecord::Rollback if result[:errors]
+      end
+      result
+    rescue ActiveRecord::RecordInvalid => e
+      { errors: e.record.errors.full_messages }
+    end
+
+    private
+
+    def appliquer_modifications(draft, stable_id, attrs, options)
       type_de_champ = draft.find_and_ensure_exclusive_use(stable_id)
 
       # pf: le nouveau type est appliqué AVANT les options, pour qu'elles soient contrôlées
