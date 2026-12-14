@@ -549,6 +549,75 @@ RSpec.describe 'Mutations MCP construction de champs', type: :graphql do
       end
     end
 
+    context 'changement vers referentiel_de_polynesie avec sa source dans le même appel' do
+      before { Flipper.enable_actor(:referentiel_de_polynesie, procedure) }
+
+      let(:champ) { procedure.draft_revision.reload.types_de_champ.first }
+
+      context 'options valides' do
+        let(:variables) do
+          {
+            input: {
+              demarche: { number: procedure.id }, stableId: stable_id.to_s, typeChamp: 'referentiel_de_polynesie',
+                               options: { table_id: '24', mode: 'autocomplete' },
+            },
+          }
+        end
+
+        it 'change le type et configure la source' do
+          expect(data[:demarcheModifierChamp][:errors]).to be_nil
+          expect(champ.type_champ).to eq('referentiel_de_polynesie')
+          expect(champ.referentiel).to be_a(Referentiels::BaserowReferentiel)
+          expect(champ.referentiel.table_id).to eq('24')
+        end
+      end
+
+      # pf: la source est enregistrée avant le contrôle des options restantes ; une
+      # erreur sur celles-ci doit tout annuler, pas laisser le type déjà changé.
+      context 'suivie d\'une option refusée' do
+        let(:variables) do
+          {
+            input: {
+              demarche: { number: procedure.id }, stableId: stable_id.to_s, typeChamp: 'referentiel_de_polynesie',
+                               options: { table_id: '24', cle_inconnue: 1 },
+            },
+          }
+        end
+
+        it 'renvoie l\'erreur sans rien enregistrer' do
+          expect { subject }.not_to change(Referentiel, :count)
+          expect(data[:demarcheModifierChamp][:errors].first[:message]).to include('cle_inconnue')
+          expect(champ.type_champ).to eq('text')
+          expect(champ.referentiel_id).to be_nil
+          expect(champ.options).not_to have_key('table_id')
+        end
+      end
+
+      context 'quand l\'enregistrement de la source échoue à la validation' do
+        let(:variables) do
+          {
+            input: {
+              demarche: { number: procedure.id }, stableId: stable_id.to_s, typeChamp: 'referentiel_de_polynesie',
+                               libelle: 'Commune', options: { table_id: '24' },
+            },
+          }
+        end
+
+        before do
+          invalide = TypeDeChamp.new.tap { _1.errors.add(:base, 'Source invalide') }
+          allow_any_instance_of(Mcp::ReferentielMappingService)
+            .to receive(:configurer_source!).and_raise(ActiveRecord::RecordInvalid.new(invalide))
+        end
+
+        it 'renvoie une erreur de validation (pas un 500) sans rien enregistrer' do
+          expect(subject['errors']).to be_nil
+          expect(data[:demarcheModifierChamp][:errors].first[:message]).to include('Source invalide')
+          expect(champ.type_champ).to eq('text')
+          expect(champ.libelle).to eq('Nom')
+        end
+      end
+    end
+
     context 'changement vers un type soumis à un flag non activé' do
       let(:variables) do
         { input: { demarche: { number: procedure.id }, stableId: stable_id.to_s, typeChamp: 'visa' } }
