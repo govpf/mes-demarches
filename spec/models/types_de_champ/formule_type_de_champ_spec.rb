@@ -359,6 +359,7 @@ describe TypesDeChamp::FormuleTypeDeChamp do
           { type: :pays, libelle: 'Pays de provenance' },
           { type: :integer_number, libelle: 'Quantité' },
           { type: :decimal_number, libelle: 'Poids' },
+          { type: :commune_de_polynesie, libelle: 'Commune' },
           { type: :formule, libelle: 'Résultat' },
         ])
       end
@@ -382,6 +383,33 @@ describe TypesDeChamp::FormuleTypeDeChamp do
 
       it 'traverse les SI imbriqués' do
         expect(type_infere("SI(#{ref['Quantité']} > 10, SI(#{ref['Quantité']} > 20, #{ref['Provenance']}, \"moyen\"), \"petit\")")).to eq('string')
+      end
+
+      # pf: une référence {tdcN/chemin} ou une colonne système prend le type de
+      # la colonne que l'évaluateur lira, seule ou en branche de SI.
+      it 'infère string pour des branches {tdcN/chemin} texte' do
+        ile = "{tdc#{revision.types_de_champ_public.find { _1.libelle == 'Commune' }.stable_id}/ile}"
+        expect(type_infere(ile)).to eq('string')
+        expect(type_infere("SI(#{ref['Quantité']} > 10, #{ile}, #{ile})")).to eq('string')
+      end
+
+      it 'infère number pour des branches {tdcN/chemin} numériques' do
+        code_postal = "{tdc#{revision.types_de_champ_public.find { _1.libelle == 'Commune' }.stable_id}/code_postal}"
+        expect(type_infere("SI(#{ref['Quantité']} > 10, #{code_postal}, \"\")")).to eq('number')
+      end
+
+      it 'donne le même type à une référence à chemin, nue ou en branche de SI' do
+        code_postal = "{tdc#{revision.types_de_champ_public.find { _1.libelle == 'Commune' }.stable_id}/code_postal}"
+        expect(type_infere(code_postal)).to eq('number')
+      end
+
+      it 'infère le type d\'une colonne système en branche de SI' do
+        expect(type_infere("SI(#{ref['Quantité']} > 10, {dossier_state}, {dossier_state})")).to eq('string')
+        expect(type_infere("SI(#{ref['Quantité']} > 10, {dossier_number}, {dossier_number})")).to eq('number')
+      end
+
+      it 'ne laisse pas un littéral vide en branche droite retyper un nombre lu par chemin' do
+        expect(type_infere("SI(#{ref['Quantité']} > 10, {dossier_number}, \"\")")).to eq('number')
       end
 
       it 'garde le type d\'un littéral en branche gauche' do
