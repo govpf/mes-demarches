@@ -17,7 +17,8 @@
             = t('users.dossiers.verify_site')
             %strong= APPLICATION_BASE_URL
           .tab-title= @attestation[:title]
-          %span.date= l(@attestation[:created_at])
+          -# pf: format explicite — upstream (#12510) a retiré time.formats.default
+          %span.date= l(@attestation[:created_at], format: :long_with_time)
           .card
             = render SimpleFormatComponent.new(@attestation[:body], allow_a: true)
             - if @attestation[:signature].present?

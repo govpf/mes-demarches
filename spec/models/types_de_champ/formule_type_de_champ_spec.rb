@@ -597,8 +597,8 @@ describe TypesDeChamp::FormuleTypeDeChamp do
 
       it 'formats ISO datetime with time' do
         champ.value = '2026-04-24T15:40:00+10:00'
-        # I18n.l format default → "24 avril 2026 ..h..."
-        expect(formule_type_de_champ.champ_value(champ)).to match(/\d{1,2} \w+ \d{4} \d{2}:\d{2}/)
+        # format :long_with_time → "23 avril 2026 à 19:40" (fuseau de Tahiti)
+        expect(formule_type_de_champ.champ_value(champ)).to match(/\d{1,2} \w+ \d{4} à \d{2}:\d{2}/)
       end
     end
 

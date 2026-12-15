@@ -19,7 +19,7 @@
           %ul.dropdown-items
             - @champ.champ_revisions.order(id: :desc).each do |champ_revision|
               %li.fr-text-mention--grey
-                = "#{champ_revision.instructeur ? champ_revision.instructeur.email.split('@')[0] : t('.instructeur_deleted')} #{l(champ_revision.updated_at, format: :short)}"
+                = "#{champ_revision.instructeur ? champ_revision.instructeur.email.split('@')[0] : t('.instructeur_deleted')} #{l(champ_revision.updated_at, format: :short_with_time)}"
                 %br
                 %span
                   = champ_revision.display_value

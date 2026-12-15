@@ -129,11 +129,11 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
   end
 
   # pf: Parse une chaîne ISO 8601 ("2026-04-24T15:40:00") et la formate en
-  # français lisible (date + heure, format I18n par défaut). Fallback sur
+  # français lisible (date + heure, même format que DatetimeTypeDeChamp). Fallback sur
   # la valeur brute en cas d'échec.
   def format_datetime_value(value)
     parsed = Time.zone.parse(value.to_s)
-    parsed ? I18n.l(parsed) : value
+    parsed ? I18n.l(parsed, format: :long_with_time) : value
   rescue ArgumentError
     value
   end

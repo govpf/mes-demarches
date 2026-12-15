@@ -47,7 +47,7 @@ class FormulaValueDisplayComponent < ApplicationComponent
     return format_text_value(value) if parsed.nil?
 
     content_tag(:time,
-                l(parsed),
+                l(parsed, format: :long_with_time), # pf: même format que DatetimeTypeDeChamp (upstream #12510)
                 datetime: parsed.iso8601,
                 class: 'fr-text')
   rescue ArgumentError
