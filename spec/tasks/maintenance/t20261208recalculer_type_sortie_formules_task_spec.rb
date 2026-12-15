@@ -127,5 +127,31 @@ module Maintenance
         expect(type_en_base(nouvelle)).to eq('string')
       end
     end
+
+    context 'avec une expression que Dentaku ne sait pas analyser sans planter' do
+      let(:procedure) do
+        create(:procedure, types_de_champ_public: [
+          { type: :text, libelle: 'Texte' },
+          { type: :formule, libelle: 'Cassée' },
+          { type: :formule, libelle: 'Saine' },
+        ])
+      end
+      let(:revision) { procedure.draft_revision }
+
+      before do
+        # parenthèses vides dans une fonction : NoMethodError dans l'analyseur Dentaku,
+        # que la validation laisse passer (rescue StandardError)
+        tdc(revision, 'Cassée').update!(formule_expression: "SI((), 1, 2)")
+        tdc(revision, 'Saine').update!(formule_expression: "SI(1 > 0, #{ref(revision, 'Texte')}, #{ref(revision, 'Texte')})")
+        forcer_type(tdc(revision, 'Cassée'), 'number')
+        forcer_type(tdc(revision, 'Saine'), 'number')
+      end
+
+      it 'laisse son type en l\'état et retype les autres formules de la démarche' do
+        expect { run_task }.not_to raise_error
+        expect(type_en_base(tdc(revision, 'Cassée'))).to eq('number')
+        expect(type_en_base(tdc(revision, 'Saine'))).to eq('string')
+      end
+    end
   end
 end
