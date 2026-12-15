@@ -115,7 +115,7 @@ RSpec.describe UserMailer, type: :mailer do
     it 'renders the email with correct merge link and expiration date' do
       expect(subject.to).to eq([email])
       expect(subject.body).to include(email_merge_token)
-      expect(subject.body).to include((email_merge_token_created_at + FranceConnectInformation::MERGE_VALIDITY).strftime("%d-%m-%Y à %H:%M"))
+      expect(subject.body).to include(I18n.l(email_merge_token_created_at + FranceConnectInformation::MERGE_VALIDITY, format: :long_with_time))
     end
 
     it 'is delivered even to an unknown or unverified address' do
