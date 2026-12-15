@@ -107,11 +107,14 @@
     </div>
   </h2>
 
-  <% if profile =="instructeur" && @dossier.revision_changed_since_submitted? %>
+  <%# pf: `dossier` (variable locale) et chemin explicite, là où upstream lit
+      `@dossier` et laisse le chemin se déduire de la requête : le partiel est
+      partagé et ne doit pas dépendre du contrôleur qui le rend. %>
+  <% if profile == "instructeur" && dossier.revision_changed_since_submitted? %>
     <%= render Dsfr::AlertComponent.new(state: '', size: :sm, extra_class_names: 'fr-icon-history-line fr-my-4v') do |c| %>
       <% c.with_body do %>
         Il ne s’agit pas de la version d’origine déposée par l’usager:
-        <%= link_to "Afficher la version d’origine", original_instructeur_dossier_path, class: 'fr-link' %>
+        <%= link_to "Afficher la version d’origine", original_instructeur_dossier_path(dossier.procedure, dossier, statut: params[:statut]), class: 'fr-link' %>
       <% end %>
     <% end %>
   <% end %>
