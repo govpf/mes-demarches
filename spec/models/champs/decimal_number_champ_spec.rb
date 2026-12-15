@@ -40,7 +40,7 @@ describe Champs::DecimalNumberChamp do
       it 'is not valid and contains expected error' do
         expect(subject).to be_falsey
         # pf: only one error message (regex accepts non-numeric to avoid duplicate error)
-        expect(champ.errors[:value]).to eq(["n'est pas un nombre"])
+        expect(champ.errors[:value]).to eq(["n’est pas un nombre"])
       end
     end
 

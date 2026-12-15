@@ -25,7 +25,7 @@ class Service < ApplicationRecord
   validates :organisme, presence: { message: 'doit être renseigné' }, allow_nil: false
   # pf: validateur maison, accepte numéro Tahiti et SIRET (cf. IdentifiantEntreprise)
   validates :siret, identifiant_entreprise: true
-  validates :siret, comparison: { other_than: SIRET_TEST, message: "n'est pas valide" }, on: :update
+  validates :siret, comparison: { other_than: SIRET_TEST, message: "n’est pas valide" }, on: :update
   validates :type_organisme, presence: { message: 'doit être renseigné' }, allow_nil: false
   validates :telephone, phone: { possible: true, allow_blank: true }
   validates :horaires, presence: { message: 'doivent être renseignés' }, allow_nil: false

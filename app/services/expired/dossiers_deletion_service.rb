@@ -101,7 +101,7 @@ class Expired::DossiersDeletionService < Expired::MailRateLimiter
 
   def send_expiration_notices(dossiers_close_to_expiration, close_to_expiration_flag)
     user_notifications = group_by_user_email(dossiers_close_to_expiration)
-    administration_notifications = group_by_fonctionnaire_email(dossiers_close_to_expiration)
+    administration_notifications = group_by_administration_email(dossiers_close_to_expiration, preference: :instant_email_dossier_expiration)
 
     dossier_ids = dossiers_close_to_expiration.pluck(:id)
 
@@ -123,7 +123,7 @@ class Expired::DossiersDeletionService < Expired::MailRateLimiter
   def delete_expired_and_notify(dossiers_to_remove, notify_on_closed_procedures_to_user: false)
     user_notifications = group_by_user_email(dossiers_to_remove, notify_on_closed_procedures_to_user: notify_on_closed_procedures_to_user)
       .map { |(email, dossiers)| [email, dossiers.map(&:id)] }
-    administration_notifications = group_by_fonctionnaire_email(dossiers_to_remove)
+    administration_notifications = group_by_administration_email(dossiers_to_remove, preference: :instant_email_dossier_expired)
       .map { |(email, dossiers)| [email, dossiers.map(&:id)] }
 
     hidden_dossier_ids = []
@@ -162,8 +162,8 @@ class Expired::DossiersDeletionService < Expired::MailRateLimiter
       .map { |(user, dossiers)| [user.email, dossiers] }
   end
 
-  def group_by_fonctionnaire_email(dossiers)
-    dossier_list = dossiers
+  def group_by_administration_email(dossiers, preference:)
+    dossiers = dossiers
       .visible_by_administration
       .with_notifiable_procedure(notify_on_closed: true)
       .includes(
@@ -173,17 +173,35 @@ class Expired::DossiersDeletionService < Expired::MailRateLimiter
           administrateurs: :user,
         }
       )
-      .to_a
 
-    # pf: précharger les refus de notification en une seule requête pour éviter N+1
-    opted_out_keys = preload_deletion_email_opt_outs(dossier_list)
+    all_procedure_ids = dossiers.pluck('procedures.id').uniq
+    # pf: pas de filtre sur les instructeurs. Upstream filtre sur dossiers.pluck('instructeurs.id'), or l'alias
+    # SQL « instructeurs » désigne les instructeurs des groupes, pas les suiveurs : le refus d'un instructeur
+    # qui suit le dossier sans appartenir à un groupe de la démarche était ignoré.
+    instructeur_ids_by_procedure_id_not_requesting_email = InstructeursProcedure
+      .where(procedure_id: all_procedure_ids, preference => false)
+      .pluck(:procedure_id, :instructeur_id)
+      .group_by(&:first)
+      .transform_values { |v| v.map(&:last) }
 
-    dossier_list
-      .each_with_object(Hash.new { |h, k| h[k] = Set.new }) do |dossier, h|
-        instructeurs_with_notifications = instructeurs_to_notify(dossier, opted_out_keys)
-        instructeurs_with_notifications.each { |instructeur| h[instructeur.email] << dossier }
+    dossiers.each_with_object(Hash.new { |h, k| h[k] = Set.new }) do |dossier, h|
+      instructeur_ids_not_requesting_email = instructeur_ids_by_procedure_id_not_requesting_email.fetch(dossier.procedure.id, [])
+
+      dossier.followers_instructeurs.each do |instructeur|
+        if instructeur_ids_not_requesting_email.exclude?(instructeur.id)
+          h[instructeur.email] << dossier
+        end
       end
-      .transform_values(&:to_a)
+
+      admin_emails = dossier.procedure.administrateurs.map(&:email)
+      dossier.procedure.groupe_instructeurs.each do |groupe|
+        groupe.instructeurs.each do |instructeur|
+          if admin_emails.include?(instructeur.email) && instructeur_ids_not_requesting_email.exclude?(instructeur.id)
+            h[instructeur.email] << dossier
+          end
+        end
+      end
+    end.transform_values(&:to_a)
   end
 
   def all_user_dossiers_brouillon_close_to_expiration(user)
@@ -193,40 +211,5 @@ class Expired::DossiersDeletionService < Expired::MailRateLimiter
       .visible_by_user
       .with_notifiable_procedure(notify_on_closed: true)
       .includes(:user, :procedure)
-  end
-
-  private
-
-  # pf: couples [instructeur_id, procedure_id] ayant coupé l'e-mail de suppression automatique
-  def preload_deletion_email_opt_outs(dossier_list)
-    instructeur_ids = dossier_list.flat_map do |d|
-      (d.followers_instructeurs + d.procedure.administrateurs.map(&:instructeur).compact).map(&:id)
-    end.uniq
-    procedure_ids = dossier_list.map { _1.procedure.id }.uniq
-
-    InstructeursProcedure
-      .where(instructeur_id: instructeur_ids, procedure_id: procedure_ids, deletion_email_notifications_enabled: false)
-      .pluck(:instructeur_id, :procedure_id)
-      .to_set
-  end
-
-  # pf: filtre les instructeurs qui ont activé les notifications de suppression
-  def instructeurs_to_notify(dossier, opted_out_keys)
-    # Logique upstream : followers + admins qui sont instructeurs dans au moins un groupe
-    all_instructeurs = dossier.followers_instructeurs.to_a
-
-    admin_emails = dossier.procedure.administrateurs.map(&:email)
-    dossier.procedure.groupe_instructeurs.each do |groupe|
-      groupe.instructeurs.each do |instructeur|
-        if admin_emails.include?(instructeur.email)
-          all_instructeurs << instructeur
-        end
-      end
-    end
-
-    # pf: Filtrer par préférence de notification (notifié par défaut, y compris sans ligne instructeurs_procedures)
-    all_instructeurs.uniq.reject do |instructeur|
-      opted_out_keys.include?([instructeur.id, dossier.procedure.id])
-    end
   end
 end

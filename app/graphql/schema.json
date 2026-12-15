@@ -239,7 +239,7 @@
             },
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -1424,7 +1424,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -1694,7 +1694,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -2360,7 +2360,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -2692,7 +2692,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -3063,7 +3063,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -3477,7 +3477,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -3747,7 +3747,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -4313,7 +4313,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -4729,7 +4729,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -5060,7 +5060,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -7841,7 +7841,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -8959,7 +8959,7 @@
             },
             {
               "name": "usager",
-              "description": "Profil de l'usager déposant le dossier",
+              "description": "Profil de l’usager déposant le dossier",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -10269,7 +10269,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -12720,7 +12720,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -13201,7 +13201,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -13241,7 +13241,7 @@
             },
             {
               "name": "engagementJuridique",
-              "description": "Montant engagé et payé de l'EJ.",
+              "description": "Montant engagé et payé de l’EJ.",
               "args": [],
               "type": {
                 "kind": "OBJECT",
@@ -13721,13 +13721,13 @@
           "enumValues": [
             {
               "name": "Actif",
-              "description": "L'entreprise est en activité",
+              "description": "L’entreprise est en activité",
               "isDeprecated": false,
               "deprecationReason": null
             },
             {
               "name": "Ferme",
-              "description": "L'entreprise a cessé son activité",
+              "description": "L’entreprise a cessé son activité",
               "isDeprecated": false,
               "deprecationReason": null
             }
@@ -13938,7 +13938,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -14208,7 +14208,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -14775,7 +14775,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -15432,7 +15432,7 @@
         {
           "kind": "INPUT_OBJECT",
           "name": "GroupeInstructeurAttributes",
-          "description": "Attributs pour l’ajout d'un groupe instructeur.",
+          "description": "Attributs pour l’ajout d’un groupe instructeur.",
           "fields": null,
           "inputFields": [
             {
@@ -16299,7 +16299,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -16803,7 +16803,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -17191,7 +17191,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -17473,7 +17473,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -18568,7 +18568,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -19322,7 +19322,7 @@
             },
             {
               "name": "dossierEnvoyerMessage",
-              "description": "Envoyer un message à l'usager du dossier.",
+              "description": "Envoyer un message à l’usager du dossier.",
               "args": [
                 {
                   "name": "input",
@@ -19496,7 +19496,7 @@
             },
             {
               "name": "dossierModifierAnnotationDropDownList",
-              "description": "Modifier l’annotation d'un champs de type dropdown list.",
+              "description": "Modifier l’annotation d’un champs de type dropdown list.",
               "args": [
                 {
                   "name": "input",
@@ -19757,7 +19757,7 @@
             },
             {
               "name": "dossierSupprimerLabel",
-              "description": "Supprimer un label d'un dossier",
+              "description": "Supprimer un label d’un dossier",
               "args": [
                 {
                   "name": "input",
@@ -20168,7 +20168,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -20882,7 +20882,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -21727,7 +21727,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -22130,7 +22130,7 @@
         {
           "kind": "OBJECT",
           "name": "Profile",
-          "description": "Profil d'un usager connecté (déposant un dossier, instruisant un dossier...)",
+          "description": "Profil d’un usager connecté (déposant un dossier, instruisant un dossier...)",
           "fields": [
             {
               "name": "email",
@@ -22606,7 +22606,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -22939,7 +22939,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -23334,7 +23334,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -23635,7 +23635,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -23913,7 +23913,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -24530,7 +24530,7 @@
             },
             {
               "name": "organisme",
-              "description": "nom de l'organisme qui met en oeuvre la démarche",
+              "description": "nom de l’organisme qui met en oeuvre la démarche",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -24558,7 +24558,7 @@
             },
             {
               "name": "typeOrganisme",
-              "description": "type d'organisme qui met en oeuvre la démarche",
+              "description": "type d’organisme qui met en oeuvre la démarche",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -24585,7 +24585,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -24908,7 +24908,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -25178,7 +25178,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -25622,7 +25622,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -26546,7 +26546,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -26831,7 +26831,7 @@
           "fields": [
             {
               "name": "champDescriptorId",
-              "description": "L'identifiant du champDescriptor de ce champ",
+              "description": "L’identifiant du champDescriptor de ce champ",
               "args": [],
               "type": {
                 "kind": "NON_NULL",

@@ -14,7 +14,7 @@
       <%= render Dsfr::CalloutComponent.new(title: nil) do |c| %>
         <% c.with_body do %>
           <p>
-            Cette option permet de limiter l'accès à la démarche selon le niveau de restriction choisi.
+            Cette option permet de limiter l’accès à la démarche selon le niveau de restriction choisi.
             Les utilisateurs concernés pourront accéder à la démarche
             <%# pf: upstream: uniquement en se connectant via ProConnect. %>
             <strong>uniquement en se connectant via leur compte @administration.gov.pf (Microsoft).</strong>
@@ -46,8 +46,8 @@
               <%= f.radio_button :pro_connect_restriction, 'none', class: 'fr-radio' %>
               <%= f.label :pro_connect_restriction_none, class: 'fr-label' do %>
                 Aucune restriction
-                <%# pf: upstream: qu'ils soient connectés à ProConnect ou non %>
-                <p class="fr-hint-text">Les instructeurs et usagers peuvent accéder à cette démarche, qu'ils soient connectés avec un compte @administration.gov.pf ou non.</p>
+                <%# pf: upstream: qu’ils soient connectés à ProConnect ou non %>
+                <p class="fr-hint-text">Les instructeurs et usagers peuvent accéder à cette démarche, qu’ils soient connectés avec un compte @administration.gov.pf ou non.</p>
               <% end %>
             </div>
           </div>
@@ -69,13 +69,13 @@
               <%= f.label :pro_connect_restriction_all, class: 'fr-label' do %>
                 Tous les utilisateurs
                 <%# pf: upstream: authentifiés via ProConnect %>
-                <p class="fr-hint-text">Seuls les usagers authentifiés avec un compte @administration.gov.pf pourront déposer de nouveaux dossiers. Administrateurs et instructeurs doivent aussi s'authentifier avec leur compte @administration.gov.pf.</p>
+                <p class="fr-hint-text">Seuls les usagers authentifiés avec un compte @administration.gov.pf pourront déposer de nouveaux dossiers. Administrateurs et instructeurs doivent aussi s’authentifier avec leur compte @administration.gov.pf.</p>
               <% end %>
             </div>
             <% if @logged_in_with_pro_connect && @procedure.publiee? && @procedure.robots_indexable? %>
               <%= render Dsfr::AlertComponent.new(title: nil, state: :warning, extra_class_names: 'fr-mt-2w') do |c| %>
                 <% c.with_body do %>
-                  <p>Avec l'option « Tous les utilisateurs », l'indexation par les moteurs de recherche sera automatiquement désactivée.</p>
+                  <p>Avec l’option « Tous les utilisateurs », l’indexation par les moteurs de recherche sera automatiquement désactivée.</p>
                 <% end %>
               <% end %>
             <% end %>

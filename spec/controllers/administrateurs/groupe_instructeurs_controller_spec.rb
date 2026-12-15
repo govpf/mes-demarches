@@ -180,16 +180,10 @@ describe Administrateurs::GroupeInstructeursController, type: :controller do
           id: gi_1_2.id,
         }
     end
-    def reaffecter_url(group)
-      reaffecter_admin_procedure_groupe_instructeur_path(:id => gi_1_2,
-                                                    :target_group => group)
-    end
 
-    it 'checks response and body content for specific conditions' do
+    it 'checks response and body content' do
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include(reaffecter_url(procedure.defaut_groupe_instructeur))
-      expect(response.body).not_to include(reaffecter_url(gi_1_2))
-      expect(response.body).to include(reaffecter_url(gi_1_3))
+      expect(response.body).to include("Le groupe « deuxième groupe » contient des dossiers. Afin de procéder à sa suppression, vous devez réaffecter ses dossiers à lʼun des 2 autres groupes instructeurs")
     end
   end
 
@@ -231,9 +225,13 @@ describe Administrateurs::GroupeInstructeursController, type: :controller do
       }
       before do
         dossier12.reload
+        subject
       end
 
-      it { expect { subject }.to raise_error(ActiveRecord::RecordNotFound) }
+      it do
+        expect(response).to redirect_to(reaffecter_dossiers_admin_procedure_groupe_instructeur_path(procedure, gi_1_1))
+        expect(flash.alert).to eq "Veuillez sélectionner un groupe instructeur dans la liste ci-dessous"
+      end
     end
   end
 
@@ -959,6 +957,8 @@ describe Administrateurs::GroupeInstructeursController, type: :controller do
         expect(response).to redirect_to(admin_procedure_groupe_instructeurs_path(procedure3))
         expect(flash[:routing_mode]).to eq 'simple'
         expect(procedure3.groupe_instructeurs.pluck(:label)).to match_array(['Paris', 'Lyon', 'Marseille'])
+        expect(procedure3.groupe_instructeurs.pluck(:valid_routing_rule)).to match_array([true, true, true])
+        expect(procedure3.groupe_instructeurs.pluck(:unique_routing_rule)).to match_array([true, true, true])
         expect(procedure3.reload.defaut_groupe_instructeur.routing_rule).to eq(ds_eq(champ_value(drop_down_tdc.stable_id), constant('Lyon')))
         expect(procedure3.routing_enabled).to be_truthy
         expect(procedure3.routing_alert).to be_truthy
@@ -1142,6 +1142,8 @@ describe Administrateurs::GroupeInstructeursController, type: :controller do
     it do
       expect(response).to redirect_to(admin_procedure_groupe_instructeurs_path(procedure4))
       expect(procedure4.groupe_instructeurs.pluck(:label)).to match_array(['Groupe 1 (à renommer et configurer)', 'Groupe 2 (à renommer et configurer)'])
+      expect(procedure4.groupe_instructeurs.pluck(:valid_routing_rule)).to match_array([false, false])
+      expect(procedure4.groupe_instructeurs.pluck(:unique_routing_rule)).to match_array([false, false])
       expect(procedure4.reload.routing_enabled).to be_truthy
     end
   end

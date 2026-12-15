@@ -26,7 +26,7 @@ describe Columns::ChampColumn do
             "GRTGAZ",
             "440117620",
             "GRTGAZ",
-            "SA à conseil d'administration (s.a.i.)",
+            "SA à conseil d’administration (s.a.i.)",
             "1990-04-24",
             "Transports par conduites",
           ]

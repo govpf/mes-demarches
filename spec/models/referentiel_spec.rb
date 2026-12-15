@@ -47,7 +47,7 @@ describe Referentiel do
 
             it 'adds an error' do
               referentiel.validate
-              expect(referentiel.errors[:url]).to include("doit être autorisée par notre équipe. Veuillez nous contacter par mail (mes-demarches@modernisation.gov.pf) et nous indiquer l'URL et la documentation de l'API que vous souhaitez intégrer.")
+              expect(referentiel.errors[:url]).to include("doit être autorisée par notre équipe. Veuillez nous contacter par mail (mes-demarches@modernisation.gov.pf) et nous indiquer l’URL et la documentation de l’API que vous souhaitez intégrer.")
             end
           end
 
@@ -111,7 +111,7 @@ describe Referentiel do
 
             it 'adds an invalid URL error' do
               referentiel.validate
-              expect(referentiel.errors[:url]).to include("n'est pas au format d'une URL, saisissez une URL valide ex https://api_1.ext/")
+              expect(referentiel.errors[:url]).to include("n’est pas au format d’une URL, saisissez une URL valide ex https://api_1.ext/")
             end
           end
 
@@ -129,7 +129,7 @@ describe Referentiel do
 
             it 'adds an error' do
               referentiel.validate
-              expect(referentiel.errors[:url]).to include("doit être autorisée par notre équipe. Veuillez nous contacter par mail (mes-demarches@modernisation.gov.pf) et nous indiquer l'URL et la documentation de l'API que vous souhaitez intégrer.")
+              expect(referentiel.errors[:url]).to include("doit être autorisée par notre équipe. Veuillez nous contacter par mail (mes-demarches@modernisation.gov.pf) et nous indiquer l’URL et la documentation de l’API que vous souhaitez intégrer.")
             end
           end
         end

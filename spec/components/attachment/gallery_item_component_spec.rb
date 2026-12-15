@@ -7,7 +7,7 @@ RSpec.describe Attachment::GalleryItemComponent, type: :component do
   let(:procedure) { create(:procedure, :published, types_de_champ_public:, types_de_champ_private:) }
   let(:types_de_champ_public) { [{ type: :piece_justificative }] }
   let(:types_de_champ_private) { [{ type: :piece_justificative }] }
-  let(:dossier) { create(:dossier, :with_populated_champs, :with_populated_annotations, :with_attestation_acceptation, :accepte, procedure:) }
+  let(:dossier) { create(:dossier, :accepte, :with_populated_champs, :with_populated_annotations, :with_attestation_acceptation, procedure:) }
   let(:filename) { attachment.blob.filename.to_s }
 
   let(:component) { described_class.new(attachment:) }
@@ -38,7 +38,7 @@ RSpec.describe Attachment::GalleryItemComponent, type: :component do
     end
 
     context "when gallery item has been updated" do
-      # un nouveau blob est créé après modification d'un champ pièce justificative
+      # un nouveau blob est créé après modification d’un champ pièce justificative
       before { attachment.blob.touch(:created_at) }
 
       it 'displays the right text' do

@@ -761,7 +761,7 @@ class Dossier < ApplicationRecord
       parts = [
         "Dossier en brouillon répondant à la démarche ",
         procedure.libelle,
-        " gérée par l'organisme ",
+        " gérée par l’organisme ",
         procedure.organisation_name,
       ]
     else
@@ -770,7 +770,7 @@ class Dossier < ApplicationRecord
         depose_at.strftime("%d/%m/%Y"),
         " sur la démarche ",
         procedure.libelle,
-        " gérée par l'organisme ",
+        " gérée par l’organisme ",
         procedure.organisation_name,
       ]
     end
@@ -881,16 +881,19 @@ class Dossier < ApplicationRecord
     public_send("attestation_#{kind}_template")
   end
 
-  def build_attestation_acceptation
-    if attestation_acceptation_template&.activated?
-      attestation_acceptation_template.attestation_for(self)
-    end
-  end
+  def enqueue_attestation_generation
+    return if attestation.present?
 
-  def build_attestation_refus
-    if attestation_refus_template&.activated?
-      attestation_refus_template.attestation_for(self)
+    template = if accepte?
+      attestation_template_for(AttestationTemplate.kinds.fetch(:acceptation))
+    elsif refuse?
+      attestation_template_for(AttestationTemplate.kinds.fetch(:refus))
     end
+
+    return if template.blank?
+    return if !template.activated?
+
+    AttestationPdfGenerationJob.perform_later(self)
   end
 
   def is_user?(author)
@@ -924,13 +927,9 @@ class Dossier < ApplicationRecord
     end
 
     if en_construction? && !hidden_by_administration?
-      followers_emails = followers_instructeurs.map(&:email)
-      admin_emails = procedure.administrateurs.map(&:email)
-      instructeurs_emails = procedure.groupe_instructeurs.flat_map { |g| g.instructeurs.map(&:email) }
-      admin_instructeur_emails = admin_emails.filter { |email| instructeurs_emails.include?(email) }
-      emails = (followers_emails + admin_instructeur_emails).uniq
+      followers_to_notify_emails = followers_instructeurs.with_instant_email_dossier_deletion(procedure).pluck(:email)
 
-      emails.each do |email|
+      followers_to_notify_emails.each do |email|
         DossierMailer.notify_en_construction_deletion_to_administration(self, email).deliver_later
       end
     end

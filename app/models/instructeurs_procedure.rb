@@ -25,6 +25,11 @@ class InstructeursProcedure < ApplicationRecord
     attente_reponse: 'display_attente_reponse_notifications',
   }.freeze
 
+  # pf: l'ancienne préférence PF « e-mail de suppression automatique » est remplacée par les préférences
+  # upstream instant_email_dossier_expiration / instant_email_dossier_expired (reprise des refus dans la
+  # migration 20261203090000) ; colonne à supprimer dans une PR ultérieure
+  self.ignored_columns += ["deletion_email_notifications_enabled"]
+
   belongs_to :instructeur
   belongs_to :procedure
 

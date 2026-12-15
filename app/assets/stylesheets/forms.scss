@@ -300,9 +300,9 @@
   .fr-label .fr-hint-text,
   .fr-label + .fr-hint-text {
     clear: right;
-    // Évite (en version mobile) que les premiers mots de l'aide
-    // ne remontent en vis à vis de l'encart
-    // "champ actualisé par l'administration", lorsqu'il est présent
+    // Évite (en version mobile) que les premiers mots de l’aide
+    // ne remontent en vis à vis de l’encart
+    // "champ actualisé par l’administration", lorsqu'il est présent
   }
 
   .fr-label + .fr-hint-text > *,
@@ -336,12 +336,12 @@
   }
 
   .fr-hint-text + .fr-input {
-    // les champs se trouvant juste après un message d'aide ont le même espacement que ceux se trouvant juste après un label
+    // les champs se trouvant juste après un message d’aide ont le même espacement que ceux se trouvant juste après un label
     margin-top: 0.5rem;
   }
 
   .fr-fieldset__legend .fr-hint-text {
-    // les messages d'aide se trouvant dans une légende ont le même espacement que ceux se trouvant dans un label
+    // les messages d’aide se trouvant dans une légende ont le même espacement que ceux se trouvant dans un label
     margin-top: 0.25rem;
   }
 
@@ -519,14 +519,25 @@
     }
   }
 
+  .fr-input-group.address-ban {
+    // A11y wants it as a label, but UI as hint, so we remove the label style
+    label.fr-hint-text {
+      font-size: 0.75rem;
+      font-weight: normal;
+      --text-spacing: 0 0 1rem;
+      margin-bottom: 0;
+    }
+  }
+
   .fr-input-address-ban--disabled {
     & .address-ban .fr-label,
     & > .fr-hint-text,
-    & > .fr-label .fr-hint-text {
+    & > .fr-label .fr-hint-text,
+    & label.fr-hint-text {
       color: var(--text-disabled-grey);
     }
     .address-ban .fr-ds-combobox .fr-autocomplete {
-      opacity: 0.5; // Réduit l'opacité de l'icône droite en background. L'input étant autant disabled, cette opacité s'ajoute à celle du disabled
+      opacity: 0.5; // Réduit l’opacité de l’icône droite en background. L’input étant autant disabled, cette opacité s’ajoute à celle du disabled
     }
   }
 

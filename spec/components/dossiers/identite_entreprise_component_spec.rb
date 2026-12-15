@@ -12,7 +12,7 @@ RSpec.describe Dossiers::IdentiteEntrepriseComponent, type: :component do
     end
 
     it 'renders the excédent brut d’exploitation from the flat v2 payload' do
-      expect(subject.to_html).to include("Excédent brut d'exploitation")
+      expect(subject.to_html).to include("Excédent brut d’exploitation")
       expect(subject.to_html).to include("-1 876 863 k€")
     end
   end
@@ -26,7 +26,7 @@ RSpec.describe Dossiers::IdentiteEntrepriseComponent, type: :component do
     end
 
     it 'renders the excédent brut d’exploitation from the nested v3 payload' do
-      expect(subject.to_html).to include("Excédent brut d'exploitation")
+      expect(subject.to_html).to include("Excédent brut d’exploitation")
       expect(subject.to_html).to include("9 001")
     end
   end

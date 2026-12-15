@@ -72,10 +72,10 @@ describe Administrateurs::AttestationTemplateV2sController, type: :controller do
       end
 
       context 'with footer' do
-        let(:attestation_acceptation_template) { build(:attestation_template, :v2, footer: "c'est le pied") }
+        let(:attestation_acceptation_template) { build(:attestation_template, :v2, footer: "c’est le pied") }
 
         it do
-          is_expected.to include("c'est le pied")
+          is_expected.to include("c’est le pied")
         end
       end
 
@@ -117,7 +117,7 @@ describe Administrateurs::AttestationTemplateV2sController, type: :controller do
       # pf: une indisponibilité du service PDF ne doit pas finir en erreur 500 non gérée
       context 'when the PDF service fails' do
         before do
-          allow(WeasyprintService).to receive(:generate_pdf).and_raise(WeasyprintService::GenerationError, "500 INTERNAL SERVER ERROR")
+          allow(WeasyprintService).to receive(:generate_pdf).and_raise(WeasyprintService::Error, "500 INTERNAL SERVER ERROR")
           allow(Sentry).to receive(:capture_exception)
         end
 

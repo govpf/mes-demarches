@@ -103,7 +103,7 @@ module Instructeurs
 
     def update_order_positions
       InstructeursProcedure.update_instructeur_procedures_positions(current_instructeur, ordered_procedure_ids_params)
-      redirect_to instructeur_procedures_path, notice: "L'ordre des démarches a été mis à jour."
+      redirect_to instructeur_procedures_path, notice: "L’ordre des démarches a été mis à jour."
     end
 
     def select_procedure
@@ -363,7 +363,7 @@ module Instructeurs
       if errors.empty?
         flash[:notice] = "Tous les messages ont été envoyés avec succès"
       else
-        flash[:alert] = "Envoi terminé. Cependant #{errors.count} messages n'ont pas été envoyés"
+        flash[:alert] = "Envoi terminé. Cependant #{errors.count} messages n’ont pas été envoyés"
       end
       redirect_to instructeur_procedure_path(@procedure)
     end
@@ -414,9 +414,16 @@ module Instructeurs
     end
 
     def email_notification_params
-      params.require(:instructeurs_procedure)
-        .permit(:instant_email_new_dossier, :instant_email_new_message, :instant_email_new_expert_avis, :daily_email_summary, :weekly_email_summary,
-          :deletion_email_notifications_enabled) # pf: préférence PF de suppression automatique
+      params.require(:instructeurs_procedure).permit(
+        :instant_email_new_dossier,
+        :instant_email_new_message,
+        :instant_email_new_expert_avis,
+        :instant_email_dossier_expiration,
+        :instant_email_dossier_expired,
+        :instant_email_dossier_deletion,
+        :daily_email_summary,
+        :weekly_email_summary
+      )
     end
 
     def assign_tos
