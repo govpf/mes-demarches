@@ -889,6 +889,8 @@ en:
       long: '%B %e, %Y'
   time:
     formats:
+      # pf: default format kept (removed upstream in #12510, still used by calls without format)
+      default: "%B %d %Y %R"
       long: "%-d %B %Y"
       long_with_time: "%-d %B %Y at %H:%M"
       long_with_time_and_timezone: "%-d %B %Y at %H:%M (%Z)"

@@ -920,6 +920,10 @@ fr:
       long: '%e %B %Y'
   time:
     formats:
+      # pf: format par défaut conservé — upstream (#12510) l'a retiré, mais des appels sans
+      # format subsistent (« modifié le … » des champs, badge d'identité mise à jour) et
+      # retombaient sur le format du gem rails-i18n (« 14h 30min 07s »)
+      default: "%d %B %Y %R"
       long: "%-d %B %Y"
       long_with_time: "%-d %B %Y à %H:%M"
       long_with_time_and_timezone: "%-d %B %Y à %H:%M (%Z)"
