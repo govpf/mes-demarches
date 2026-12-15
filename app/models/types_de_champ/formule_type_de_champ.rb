@@ -100,11 +100,11 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
     expression = @type_de_champ.formule_expression.to_s.strip
     return nil if expression.blank?
 
-    ast_node, ref_map = ast_with_references(expression)
+    ast_node, ref_map = parsed_ast_with_references(expression)
+    return nil if ast_node.nil?
+
     scope = TypeScope.new(revision, known_types)
     infer_output_type_from_reference(expression, scope) || infer_output_type(ast_node, ref_map, scope)
-  rescue Dentaku::ParseError, Dentaku::TokenizerError
-    nil
   end
 
   private
@@ -253,6 +253,15 @@ class TypesDeChamp::FormuleTypeDeChamp < TypesDeChamp::TypeDeChampBase
       placeholder
     end
     [FormulaLanguage.calculator.ast(testable), ref_map]
+  end
+
+  # pf: comme ast_with_references, mais nil si l'expression ne s'analyse pas. L'analyseur
+  # Dentaku lève parfois autre chose qu'une ParseError sur une expression mal formée
+  # (NoMethodError pour `SI((), 1, 2)`), et la validation laisse enregistrer ces expressions.
+  def parsed_ast_with_references(expression)
+    ast_with_references(expression)
+  rescue StandardError
+    nil
   end
 
   # pf: contexte de résolution des références pour l'inférence du type de sortie.
