@@ -106,7 +106,7 @@ class Champs::PieceJustificativeController < Champs::ChampController
     # pf: pas de bump inconditionnel de last_champ_updated_at ici (ligne upstream 2022 retirée depuis) :
     # update_timestamps distingue public / privé, sinon une PJ d'annotation rendait le dossier « modifié »
     if save_succeed
-      @champ.fetch_later! if @champ.uses_external_data?
+      @champ.fetch_later! if @champ.uses_external_data? && @champ.may_fetch_later?
 
       @champ.update_timestamps
 

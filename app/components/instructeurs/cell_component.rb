@@ -57,10 +57,10 @@ class Instructeurs::CellComponent < ApplicationComponent
       format_enums(column: @column, raw_values: raw_value)
     when :date
       raw_value = Date.parse(raw_value) if raw_value.is_a?(String)
-      I18n.l(raw_value)
+      I18n.l(raw_value, format: :short)
     when :datetime
       raw_value = DateTime.parse(raw_value) if raw_value.is_a?(String)
-      I18n.l(raw_value)
+      I18n.l(raw_value, format: :short_with_time)
     when :integer, :decimal
       # pf: ChampColumn#typed_value force `.to_f` sur les colonnes :decimal,
       # ce qui produit 56.0 pour une formule retournant un entier (stocké

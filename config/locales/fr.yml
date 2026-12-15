@@ -416,8 +416,6 @@ fr:
           requester_identity_updated_at: "modifiée le %{date}"
           individual_identity: "Votre identité"
           form: "Sections du formulaire"
-          not_submitted_revision: "Il ne s’agit pas de la version d’origine déposée par l’usager :"
-          show_submitted_revision: "Afficher la version d’origine"
           edit_siret: "Modifier le numéro TAHITI"
           edit_identity: "Modifier l’identité"
           edit_identity_html: 'Modifier <span aria-hidden="true"> l’identité</span>'
@@ -922,19 +920,26 @@ fr:
       long: '%e %B %Y'
   time:
     formats:
-      default: "%d %B %Y %R"
-      long: "%d %B %y %H:%M"
+      long: "%-d %B %Y"
+      long_with_time: "%-d %B %Y à %H:%M"
+      long_with_time_and_timezone: "%-d %B %Y à %H:%M (%Z)"
+      short: "%d/%m/%Y"
+      short_with_time: "%d/%m/%Y %H:%M"
+      messagerie_date: "Le %d/%m/%Y %H:%M"
       human: "%A %-d %B à %Hh%M"
-      short_datetime: "Le %d/%m/%Y %H:%M"
-      short_date: "%d/%m/%Y"
       dashed: "%Y-%m-%d"
+      month_year: "%B %Y"
+      day_month_short: "%d %b"
   datetime:
     formats:
-      long: "%d %B %y %H:%M"
+      long: "%-d %B %Y à %H:%M"
   date:
     formats:
-      short_date: "%d/%m/%Y"
+      long: "%-d %B %Y"
+      short: "%d/%m/%Y"
       dashed: "%Y-%m-%d"
+      month_year: "%B %Y"
+      day_month_short: "%d %b"
   dates:
     today: "Aujourd’hui"
     yesterday: "Hier"
@@ -1069,10 +1074,6 @@ fr:
         close_to_expiration: expirants
         to_archive: à archiver
         trash: corbeille
-      show_submitted_revision:
-        title: "Version d’origine"
-        notice: "Vous consultez le dossier tel qu’il a été déposé par l’usager. Le formulaire a évolué depuis : certains champs affichés ici ne font plus partie de la démarche."
-        back: "Revenir au dossier"
       aasm_error_annotations: Les annotations privées ne sont pas remplis correctement, il n’est pas possible de passer le dossier en %{state}. <a href="%{url}">Modifier les annotations</a>.
       alert_error_annotations: Les annotations privées n’ont pas été correctement renseignées. Elles sont indispensables à l'instruction du dossier.
       alert_error_annotations_link: Compléter les annotations privées

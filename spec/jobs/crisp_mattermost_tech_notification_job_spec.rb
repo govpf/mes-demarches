@@ -59,7 +59,8 @@ RSpec.describe CrispMattermostTechNotificationJob, type: :job do
           /#{user.email}/,
           /User ##{user.id}/,
           /customer, tech/,
-          /02 sept\. 03h12/,
+          # pf: fuseau de Tahiti (15h12 à Paris = 03h12 à Papeete)
+          %r{02/09/2025 03:12},
         ]
 
         expected_patterns.each do |pattern|

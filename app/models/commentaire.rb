@@ -62,7 +62,7 @@ class Commentaire < ApplicationRecord
   end
 
   def header
-    "#{redacted_email}, #{I18n.l(created_at, format: '%d %b %Y %H:%M')}"
+    "#{redacted_email}, #{I18n.l(created_at, format: :short_with_time)}"
   end
 
   def redacted_email
@@ -97,14 +97,27 @@ class Commentaire < ApplicationRecord
     someone.present? && email == someone&.email
   end
 
-  def soft_deletable?(connected_user)
-    sent_by?(connected_user) && (sent_by_instructeur? || sent_by_expert?) && !discarded?
+  def soft_deletable?(connected_user, cancel_correction: true)
+    sent_by?(connected_user) &&
+      (sent_by_instructeur? || sent_by_expert?) &&
+      !discarded? &&
+      (cancel_correction || !dossier_correction&.pending?)
+  end
+
+  def can_cancel_correction?(connected_user)
+    dossier_correction&.pending? &&
+      sent_by?(connected_user) &&
+      !discarded? &&
+      sent_by_instructeur?
+  end
+
+  def cancel_correction!
+    dossier_correction&.cancel!
   end
 
   def soft_delete!
     transaction do
       discard!
-      dossier_correction&.resolve!
       dossier_pending_response&.respond!
       update! body: ''
     end

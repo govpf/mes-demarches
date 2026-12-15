@@ -530,16 +530,19 @@ Rails.application.routes.draw do
 
           resources :dossiers, only: [:show, :destroy], param: :dossier_id, path: "(:statut)/dossiers", defaults: { statut: 'a-suivre' } do
             member do
-              resources :commentaires, only: [:destroy]
+              resources :commentaires, only: [:destroy] do
+                member do
+                  post :cancel_correction
+                end
+              end
               resources :rdvs, only: [:create]
+              get 'original' => 'dossiers#show_submitted_revision', as: :original
               get 'next'
               get 'previous'
               post 'repousser-expiration' => 'dossiers#extend_conservation'
               post 'repousser-expiration-and-restore' => 'dossiers#extend_conservation_and_restore'
               post 'dossier_labels' => 'dossiers#dossier_labels'
               get 'messagerie'
-              # pf: backport upstream 2026-01-20-01 — consultation du dossier tel que déposé
-              get 'original' => 'dossiers#show_submitted_revision', as: :original
               get 'annotations-privees' => 'dossiers#annotations_privees'
               get 'avis'
               get 'avis_new'
@@ -605,7 +608,7 @@ Rails.application.routes.draw do
         resources :groupes, only: [:index, :show], controller: 'groupe_instructeurs' do
           resource :contact_information
           member do
-            post 'add_instructeur'
+            post 'add_instructeurs'
             delete 'remove_instructeur'
             post 'add_signature'
             get 'preview_attestation_acceptation'
@@ -769,7 +772,7 @@ Rails.application.routes.draw do
         patch 'update_state' => 'groupe_instructeurs#update_state'
 
         member do
-          post 'add_instructeur'
+          post 'add_instructeurs'
           delete 'remove_instructeur'
           get 'reaffecter_dossiers'
           post 'reaffecter'

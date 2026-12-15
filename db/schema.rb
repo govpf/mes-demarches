@@ -424,6 +424,7 @@ ActiveRecord::Schema[7.2].define(version: 2026_12_03_090000) do
   end
 
   create_table "dossier_corrections", force: :cascade do |t|
+    t.datetime "cancelled_at"
     t.bigint "commentaire_id"
     t.datetime "created_at", null: false
     t.bigint "dossier_id", null: false

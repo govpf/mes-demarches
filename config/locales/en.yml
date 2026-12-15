@@ -411,8 +411,6 @@ en:
           requester_identity_updated_at: "updated on %{date}"
           individual_identity: "Your identity"
           form: "Form"
-          not_submitted_revision: "This is not the original version submitted by the user:"
-          show_submitted_revision: "Show original version"
           edit_siret: 'Edit Tahiti number'
           edit_identity: "Edit identity data"
           edit_identity_html: 'Edit identity <span aria-hidden="true"> data<span>'
@@ -891,16 +889,26 @@ en:
       long: '%B %e, %Y'
   time:
     formats:
-      default: "%B %d %Y %R"
-      long: "%d %B %y %H:%M"
+      long: "%-d %B %Y"
+      long_with_time: "%-d %B %Y at %H:%M"
+      long_with_time_and_timezone: "%-d %B %Y at %H:%M (%Z)"
+      short: "%-d %b %Y"
+      short_with_time: "%-d %b %Y %H:%M"
+      messagerie_date: "On %-d %b %Y %H:%M"
       human: "%A %-d %B at %Hh%M"
-      short_datetime: "%b %d %Y %I:%M %p"
-      short_date: "%d/%m/%Y"
       dashed: "%Y-%m-%d"
+      month_year: "%B %Y"
+      day_month_short: "%d %b"
+  datetime:
+    formats:
+      long: "%-d %B %Y at %H:%M"
   date:
     formats:
-      short_date: "%d/%m/%Y"
+      long: "%-d %B %Y"
+      short: "%-d %b %Y"
       dashed: "%Y-%m-%d"
+      month_year: "%B %Y"
+      day_month_short: "%d %b"
   dates:
     today: "Today"
     yesterday: "Yesterday"
@@ -1043,10 +1051,6 @@ en:
         close_to_expiration: expiring
         to_archive: to archive
         trash: trash
-      show_submitted_revision:
-        title: "Original version"
-        notice: "You are viewing the file as it was submitted by the user. The form has changed since then: some fields shown here are no longer part of the procedure."
-        back: "Back to the file"
       aasm_error_annotations: The private annotations are not filled in correctly; it is not possible to change the file to %{state}. <a href="%{url}">Edit annotations</a>.
       alert_error_annotations: The private annotations were not filled out correctly and are necessary to make a decision on the file.
       alert_error_annotations_link: Complete the private annotations
