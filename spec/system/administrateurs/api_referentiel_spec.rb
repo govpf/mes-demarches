@@ -114,10 +114,8 @@ describe 'Referentiel API:' do
         expect(page).to have_content("$.status")
         page.find("select[name='type_de_champ[referentiel_mapping][$.status][prefill_stable_id]']")
           .select('prefill with $.statut')
-        # pf: the select starts on "Aucun champ", even with a single compatible champ
+        # one boolean champ, nothing to select
         expect(page).to have_content("$.is_active")
-        page.find("select[name='type_de_champ[referentiel_mapping][$.is_active][prefill_stable_id]']")
-          .find("option:not([value=''])").select_option
         # choose another stable than the default one for the repetition
         expect(page).to have_content("$.addresses[0].street")
         page.find("select[name='type_de_champ[referentiel_mapping][$.addresses{0}.street][prefill_stable_id]']")

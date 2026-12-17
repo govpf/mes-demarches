@@ -252,7 +252,8 @@ Depuis la release upstream 2025-09-19-01, le flow de configuration d'un référe
 
 Une colonne à préremplir doit viser un champ présent dans la démarche. Supprimer ce champ (éditeur,
 API GraphQL) le retire du mapping du brouillon, sans toucher la révision publiée ; la colonne reste
-cochée, avec « Aucun champ » comme cible. `TypesDeChamp::ReferentielPrefillValidator` bloque la
+cochée, avec « Aucun champ » comme cible (option proposée dès qu’une cible a été choisie ;
+une colonne jamais configurée propose toujours le premier champ compatible, comme upstream). `TypesDeChamp::ReferentielPrefillValidator` bloque la
 publication des configurations antérieures qui visent encore un champ supprimé. Côté usager, une
 cible absente est ignorée et signalée à Sentry.
 

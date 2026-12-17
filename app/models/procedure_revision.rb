@@ -786,7 +786,7 @@ class ProcedureRevision < ApplicationRecord
   end
 
   # pf: un champ supprimé ne doit plus être la cible du préremplissage d'un référentiel. La colonne
-  # reste cochée « à préremplir », sans cible : l'administrateur la retrouve dans la configuration.
+  # reste cochée « à préremplir », avec une cible vide (« Aucun champ » dans la configuration).
   def remove_referentiel_prefill_targets(removed_stable_ids)
     removed = removed_stable_ids.map(&:to_s)
 
@@ -794,7 +794,7 @@ class ProcedureRevision < ApplicationRecord
       next if type_de_champ.referentiel_mapping_prefillable_stable_ids.none? { _1.to_s.in?(removed) }
 
       mapping = type_de_champ.safe_referentiel_mapping.transform_values do |opts|
-        opts[:prefill_stable_id].to_s.in?(removed) ? opts.except(:prefill_stable_id) : opts
+        opts[:prefill_stable_id].to_s.in?(removed) ? opts.merge(prefill_stable_id: '') : opts
       end
       find_and_ensure_exclusive_use(type_de_champ.stable_id).update!(referentiel_mapping: mapping)
     end
