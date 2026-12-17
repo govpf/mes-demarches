@@ -983,4 +983,17 @@ describe TypeDeChamp do
       end
     end
   end
+
+  describe 'dossier_link options' do
+    let(:tdc) { build(:type_de_champ_dossier_link, procedures_limit: '1', dossier_link_procedure_ids: ['', '12', '12', '7']) }
+
+    it { expect(tdc.dossier_link_procedure_ids).to eq([12, 7]) }
+    it { expect(tdc.dossier_link_limited?).to be(true) }
+    it { expect(build(:type_de_champ_dossier_link, procedures_limit: '1').dossier_link_limited?).to be(false) }
+    it { expect(build(:type_de_champ_dossier_link, dossier_link_procedure_ids: [12]).dossier_link_limited?).to be(false) }
+
+    it 'survives publication' do
+      expect(tdc.clean_options.keys).to contain_exactly('procedures_limit', 'dossier_link_procedure_ids')
+    end
+  end
 end

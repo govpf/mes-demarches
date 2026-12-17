@@ -324,6 +324,8 @@ module Administrateurs
         :formule_expression,
         :lexpol_modele,
         :lexpol_mapping,
+        :procedures_limit,
+        dossier_link_procedure_ids: [],
         editable_options: [
           *INSTANCE_EDITABLE_OPTIONS,
           *TypesDeChamp::CarteTypeDeChamp::LAYERS,
