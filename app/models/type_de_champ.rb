@@ -337,7 +337,7 @@ class TypeDeChamp < ApplicationRecord
   end
 
   def referentiel_mapping_prefillable
-    safe_referentiel_mapping.filter { |_jsonpath, mapping_opts| mapping_opts[:prefill] == "1" }
+    safe_referentiel_mapping.filter { |_jsonpath, mapping_opts| mapping_opts.is_a?(Hash) && mapping_opts[:prefill] == "1" } # pf: is_a?, lu à la publication
   end
 
   def referentiel_mapping_prefillable_with_stable_id

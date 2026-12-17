@@ -40,7 +40,9 @@ class Referentiels::ReferentielPrefillComponent < Referentiels::MappingFormBase
     select_tag(
       attribute_name(jsonpath, "prefill_stable_id"),
       build_select_options(target_tdcs, selected_value),
-      include_blank: "Aucun champ", # pf: sans option vide, une cible disparue était remplacée par le premier champ compatible
+      # pf: une fois la cible choisie, « Aucun champ » évite qu'une cible disparue soit remplacée par le premier
+      # champ compatible. Jamais configurée, la colonne garde ce premier champ comme proposition (upstream).
+      include_blank: selected_value.nil? ? false : "Aucun champ",
       class: "fr-select"
     )
   end
