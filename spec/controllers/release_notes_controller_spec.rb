@@ -83,5 +83,39 @@ RSpec.describe ReleaseNotesController, type: :controller do
         expect(response.body).to include('title=')
       end
     end
+
+    describe 'attachments rendering in release notes' do
+      render_views
+      let(:user) { admin }
+      let(:content_type) { 'video/mp4' }
+      let(:filename) { 'demo.mp4' }
+      let(:blob) { ActiveStorage::Blob.create_and_upload!(io: StringIO.new('x'), filename:, content_type:, identify: false) }
+      let(:body) { ActionText::Content.new('<div>Démo</div>').append_attachables([blob]) }
+      let!(:note_admin) { create(:release_note, categories: ['administrateur'], body:) }
+      let(:html) { Nokogiri::HTML(response.body) }
+
+      before { get :index }
+
+      it 'renders an mp4 in a player loaded on demand' do
+        video = html.at_css('figure.attachment--video video')
+        expect(video).to be_present
+        expect(video['src']).to include('demo.mp4')
+        expect(video['preload']).to eq('none')
+        expect(video['aria-label']).to eq('demo.mp4')
+        expect(video.attributes.keys).to include('controls', 'playsinline')
+        expect(video.attributes.keys).not_to include('autoplay')
+      end
+
+      context 'with a file that cannot be displayed' do
+        let(:content_type) { 'application/zip' }
+        let(:filename) { 'archive.zip' }
+
+        it 'still renders the announce' do
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to include('Démo')
+          expect(html.at_css('video')).to be_nil
+        end
+      end
+    end
   end
 end

@@ -17,3 +17,9 @@ trix-editor {
 [data-fr-theme='dark'] .trix-button-group button {
   background: var(--background-action-high-blue-france) !important;
 }
+
+// pf: sans image d’attente, le ratio réserve la place du lecteur vidéo
+.attachment--video video {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}

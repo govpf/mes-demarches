@@ -12,4 +12,13 @@
       <% end %>
     </figcaption>
   </figure>
+<% elsif blob.content_type == 'video/mp4' %>
+  <%# pf: lecture des vidéos dans les annonces ; preload none = rien n’est téléchargé avant le clic %>
+  <% caption = blob.try(:caption).presence %>
+  <figure class="attachment attachment--video">
+    <video src="<%= url_for(blob) %>" aria-label="<%= caption || blob.filename %>" preload="none" controls playsinline></video>
+    <% if caption %>
+      <figcaption class="attachment__caption"><%= caption %></figcaption>
+    <% end %>
+  </figure>
 <% end %>
