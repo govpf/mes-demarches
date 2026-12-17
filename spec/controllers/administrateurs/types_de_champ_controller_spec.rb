@@ -103,6 +103,24 @@ describe Administrateurs::TypesDeChampController, type: :controller do
       end
     end
 
+    context 'when limiting a dossier_link to some procedures' do
+      let(:procedure) { create(:procedure, types_de_champ_public: [{ type: :dossier_link }]) }
+      let(:target) { create(:procedure) }
+      let(:type_de_champ) { procedure.draft_revision.types_de_champ_public.first }
+      let(:params) do
+        {
+          procedure_id: procedure.id,
+          stable_id: type_de_champ.stable_id,
+          type_de_champ: { procedures_limit: '1', dossier_link_procedure_ids: ['', target.id.to_s] },
+        }
+      end
+
+      it do
+        is_expected.to have_http_status(:ok)
+        expect(type_de_champ.reload).to have_attributes(dossier_link_limited?: true, dossier_link_procedure_ids: [target.id])
+      end
+    end
+
     context 'when updating a formule TDC with an invalid expression' do
       let(:procedure) do
         create(:procedure,
