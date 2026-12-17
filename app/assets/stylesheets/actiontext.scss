@@ -9,6 +9,11 @@
   display: none;
 }
 
+// pf: images et vidéos dans les annonces ; le bouton reste masqué dans l’éditeur des e-mails
+#release_notes_fieldset .trix-button-group--file-tools {
+  display: flex;
+}
+
 trix-editor {
   min-height: 10em;
   background-color: #ffffff;
