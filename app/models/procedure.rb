@@ -243,6 +243,7 @@ class Procedure < ApplicationRecord
     'types_de_champ/formatted': true,
     'types_de_champ/referentiel_ready': true,
     'types_de_champ/referentiel_filter': true, # pf: cascade référentiel
+    'types_de_champ/referentiel_prefill': true, # pf: cibles de préremplissage
     'types_de_champ/libelle': true,
     on: [:types_de_champ_public_editor, :publication]
 
@@ -255,6 +256,7 @@ class Procedure < ApplicationRecord
     'types_de_champ/formatted': true,
     'types_de_champ/referentiel_ready': true,
     'types_de_champ/referentiel_filter': true, # pf: cascade référentiel
+    'types_de_champ/referentiel_prefill': true, # pf: cibles de préremplissage
     'types_de_champ/libelle': true,
     on: [:types_de_champ_private_editor, :publication]
 

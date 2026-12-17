@@ -248,6 +248,14 @@ Depuis la release upstream 2025-09-19-01, le flow de configuration d'un référe
 - `app/controllers/administrateurs/referentiels_controller.rb` : utilise `needs_autocomplete_configuration_step?` à la place de `autocomplete?` pour la redirection post-save
 - `app/components/referentiels/mapping_form_component.rb` : utilise `needs_autocomplete_configuration_step?` pour l'URL "Étape précédente"
 
+### Cibles de préremplissage
+
+Une colonne à préremplir doit viser un champ présent dans la démarche. Supprimer ce champ (éditeur,
+API GraphQL) le retire du mapping du brouillon, sans toucher la révision publiée ; la colonne reste
+cochée, avec « Aucun champ » comme cible. `TypesDeChamp::ReferentielPrefillValidator` bloque la
+publication des configurations antérieures qui visent encore un champ supprimé. Côté usager, une
+cible absente est ignorée et signalée à Sentry.
+
 ### Filtre contextuel (cascade)
 
 Un champ référentiel peut être restreint aux lignes Baserow dont une colonne égale la valeur

@@ -40,6 +40,7 @@ class Referentiels::ReferentielPrefillComponent < Referentiels::MappingFormBase
     select_tag(
       attribute_name(jsonpath, "prefill_stable_id"),
       build_select_options(target_tdcs, selected_value),
+      include_blank: "Aucun champ", # pf: sans option vide, une cible disparue était remplacée par le premier champ compatible
       class: "fr-select"
     )
   end

@@ -170,6 +170,55 @@ describe ProcedureRevision do
   end
 
   describe '#remove_type_de_champ' do
+    # pf: le mapping d'un référentiel ne doit jamais viser un champ supprimé
+    context 'when the type de champ is prefilled by a referentiel' do
+      let(:mapping) do
+        {
+          '$.Nom' => { 'type' => 'string', 'prefill' => '1', 'prefill_stable_id' => '501' },
+          '$.Fin' => { 'type' => 'date', 'prefill' => '1', 'prefill_stable_id' => '502' },
+          '$.Section' => { 'type' => 'string', 'prefill' => '1', 'prefill_stable_id' => '504' },
+        }
+      end
+      let(:types_de_champ_public) do
+        [
+          { type: :referentiel_de_polynesie, stable_id: 500, referentiel: create(:baserow_referentiel), referentiel_mapping: mapping },
+          { type: :text, stable_id: 501 },
+          { type: :date, stable_id: 502 },
+          { type: :repetition, stable_id: 503, children: [{ type: :text, stable_id: 504 }] },
+        ]
+      end
+      let(:procedure) { create(:procedure, types_de_champ_public:) }
+
+      def targets(revision) = revision.reload.types_de_champ.find { _1.stable_id == 500 }.referentiel_mapping_prefillable_stable_ids
+
+      it 'removes the target from the mapping and keeps the others' do
+        draft.remove_type_de_champ(502)
+
+        expect(targets(draft)).to match_array(['501', '504'])
+      end
+
+      it 'removes the targets nested in a removed repetition' do
+        draft.remove_type_de_champ(503)
+
+        expect(targets(draft)).to match_array(['501', '502'])
+      end
+
+      it 'does not rewrite the mapping when another type de champ is removed' do
+        mapping['$.Fin']['prefill_stable_id'] = '501'
+
+        expect { draft.remove_type_de_champ(502) }
+          .not_to change { draft.reload.types_de_champ.first.attributes }
+      end
+
+      it 'leaves the published revision untouched' do
+        procedure = create(:procedure, :published, types_de_champ_public:)
+        procedure.draft_revision.remove_type_de_champ(502)
+
+        expect(targets(procedure.published_revision)).to match_array(['501', '502', '504'])
+        expect(targets(procedure.draft_revision)).to match_array(['501', '504'])
+      end
+    end
+
     context 'for a classic tdc' do
       let(:procedure) { create(:procedure, :with_type_de_champ, :with_type_de_champ_private) }
 
