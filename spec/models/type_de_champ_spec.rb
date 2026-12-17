@@ -987,10 +987,15 @@ describe TypeDeChamp do
   describe 'dossier_link options' do
     let(:tdc) { build(:type_de_champ_dossier_link, procedures_limit: '1', dossier_link_procedure_ids: ['', '12', '12', '7']) }
 
-    it { expect(tdc.dossier_link_procedure_ids).to eq([12, 7]) }
-    it { expect(tdc.dossier_link_limited?).to be(true) }
-    it { expect(build(:type_de_champ_dossier_link, procedures_limit: '1').dossier_link_limited?).to be(false) }
-    it { expect(build(:type_de_champ_dossier_link, dossier_link_procedure_ids: [12]).dossier_link_limited?).to be(false) }
+    it 'keeps only valid and unique procedure ids' do
+      expect(tdc.dossier_link_procedure_ids).to eq([12, 7])
+    end
+
+    it 'is limited only when enabled with at least one procedure' do
+      expect(tdc.dossier_link_limited?).to be(true)
+      expect(build(:type_de_champ_dossier_link, procedures_limit: '1').dossier_link_limited?).to be(false)
+      expect(build(:type_de_champ_dossier_link, dossier_link_procedure_ids: [12]).dossier_link_limited?).to be(false)
+    end
 
     it 'survives publication' do
       expect(tdc.clean_options.keys).to contain_exactly('procedures_limit', 'dossier_link_procedure_ids')
