@@ -237,6 +237,28 @@ describe Champs::ReferentielDePolynesieChamp, type: :model do
     end
   end
 
+  describe 'préremplissage dont une cible a été supprimée de la démarche' do
+    let(:types_de_champ_public) do
+      [
+        {
+          type: :referentiel_de_polynesie, table_id:, referentiel_mapping: {
+            '$.Fin' => { 'type' => 'date', 'prefill' => '1', 'prefill_stable_id' => '66098' },
+            '$.Nom' => { 'type' => 'string', 'prefill' => '1', 'prefill_stable_id' => '502' },
+          },
+        },
+        { type: :text, libelle: 'Nom', stable_id: 502 },
+      ]
+    end
+
+    it 'ignore la cible absente, remplit les autres et prévient Sentry' do
+      expect(Sentry).to receive(:capture_message).with(/cible/, hash_including(extra: hash_including(missing_stable_ids: [66098])))
+
+      champ.send(:propagate_prefill, { 'Fin' => '2027-01-31', 'Nom' => 'Manuia' })
+
+      expect(dossier.project_champs_public.find { _1.stable_id == 502 }.value).to eq('Manuia')
+    end
+  end
+
   # pf: lot C DLNUF — une pièce justificative se rattache par référence, elle ne s'affecte pas
   describe 'préremplissage d’une pièce justificative' do
     let(:pj_stable_id) { 501 }

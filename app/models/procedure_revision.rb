@@ -135,9 +135,11 @@ class ProcedureRevision < ApplicationRecord
       tdc.destroy_if_orphan
 
       ProcedureRevisionTypeDeChamp.where(id: coordinate.siblings, position: coordinate.position..).update_all("position = position - 1")
+
+      revision_types_de_champ.reset
+      remove_referentiel_prefill_targets([tdc, *children].map(&:stable_id)) # pf
     end
 
-    revision_types_de_champ.reset
     coordinate
   end
 
@@ -781,6 +783,23 @@ class ProcedureRevision < ApplicationRecord
   def normalize_drop_down_labels(options)
     return [] if options.nil?
     options.map { |opt| opt.is_a?(Array) ? opt.first : opt }
+  end
+
+  # pf: un champ supprimé ne doit plus être la cible du préremplissage d'un référentiel. La colonne
+  # reste cochée « à préremplir », sans cible : l'administrateur la retrouve dans la configuration.
+  def remove_referentiel_prefill_targets(removed_stable_ids)
+    removed = removed_stable_ids.map(&:to_s)
+
+    types_de_champ.filter(&:any_referentiel?).each do |type_de_champ|
+      next if type_de_champ.referentiel_mapping_prefillable_stable_ids.none? { _1.to_s.in?(removed) }
+
+      mapping = type_de_champ.safe_referentiel_mapping.transform_values do |opts|
+        opts[:prefill_stable_id].to_s.in?(removed) ? opts.except(:prefill_stable_id) : opts
+      end
+      find_and_ensure_exclusive_use(type_de_champ.stable_id).update!(referentiel_mapping: mapping)
+    end
+
+    revision_types_de_champ.reset
   end
 
   def replace_type_de_champ_by_clone(coordinate)

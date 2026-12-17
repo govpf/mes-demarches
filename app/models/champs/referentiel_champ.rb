@@ -170,10 +170,12 @@ class Champs::ReferentielChamp < Champ
     dossier.with_champ_stream(self)
 
     types_de_champ_by_stable_id = dossier.revision.types_de_champ.index_by(&:stable_id)
+    # pf: une cible absente de la révision est ignorée, elle ne doit pas faire échouer la saisie de l'usager
+    report_missing_prefill_targets(prefillable_stable_ids - types_de_champ_by_stable_id.keys)
     referentiel_mapping_prefillable_with_stable_id
       .transform_values do |mapping|
-        types_de_champ_by_stable_id.fetch(mapping[:prefill_stable_id].to_i)
-      end.group_by do |_, type_de_champ|
+        types_de_champ_by_stable_id[mapping[:prefill_stable_id].to_i]
+      end.compact.group_by do |_, type_de_champ|
         dossier.revision.parent_of(type_de_champ)
       end.each do |repetition_type_de_champ, mappings|
         if repetition_type_de_champ.present? && repetition_type_de_champ == dossier.revision.parent_of(type_de_champ)
@@ -185,6 +187,16 @@ class Champs::ReferentielChamp < Champ
           update_simple_prefillable_champs(data, mappings)
         end
       end
+  end
+
+  def report_missing_prefill_targets(missing_stable_ids)
+    return if missing_stable_ids.empty?
+
+    Sentry.capture_message(
+      "Référentiel : cible de préremplissage absente de la révision",
+      level: :warning,
+      extra: { procedure_id: dossier.procedure.id, revision_id: dossier.revision_id, stable_id:, missing_stable_ids: }
+    )
   end
 
   def update_repetition_prefillable_champs(data, repetition_type_de_champ, mappings)

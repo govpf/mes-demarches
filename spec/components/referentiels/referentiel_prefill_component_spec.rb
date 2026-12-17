@@ -65,9 +65,19 @@ RSpec.describe Referentiels::ReferentielPrefillComponent, type: :component do
 
         context 'when not selected' do
           it 'shows public text and textarea as well as private text' do
-            expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['text', 'textarea', 'private text', 'another referentiel'])
+            expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['Aucun champ', 'text', 'textarea', 'private text', 'another referentiel'])
             expect(subject).to have_selector('optgroup[label="Champs"]')
             expect(subject).to have_selector('optgroup[label="Annotations privées"]')
+          end
+        end
+
+        context 'when the target no longer exists' do
+          let(:prefill_stable_id) { 66098 }
+
+          it 'selects no champ rather than the first compatible one' do
+            expect(subject).to have_css('select option[value=""]', text: 'Aucun champ')
+            expect(subject).not_to have_css('select option[selected]')
+            expect(subject.css('select option').first['value']).to eq('')
           end
         end
 
@@ -89,7 +99,7 @@ RSpec.describe Referentiels::ReferentielPrefillComponent, type: :component do
           ]
         end
         it 'shows only decimal_number' do
-          expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['decimal'])
+          expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['Aucun champ', 'decimal'])
         end
       end
 
@@ -104,7 +114,7 @@ RSpec.describe Referentiels::ReferentielPrefillComponent, type: :component do
           ]
         end
         it 'shows only integer_number' do
-          expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['integer', 'another referentiel'])
+          expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['Aucun champ', 'integer', 'another referentiel'])
         end
       end
 
@@ -119,7 +129,7 @@ RSpec.describe Referentiels::ReferentielPrefillComponent, type: :component do
           ]
         end
         it 'shows only checkbox and yes_no' do
-          expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['checkbox', 'yes_no'])
+          expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['Aucun champ', 'checkbox', 'yes_no'])
         end
       end
 
@@ -133,7 +143,7 @@ RSpec.describe Referentiels::ReferentielPrefillComponent, type: :component do
           ]
         end
         it 'shows only date' do
-          expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['date'])
+          expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['Aucun champ', 'date'])
         end
       end
 
@@ -147,7 +157,7 @@ RSpec.describe Referentiels::ReferentielPrefillComponent, type: :component do
           ]
         end
         it 'shows only datetime' do
-          expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['datetime'])
+          expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['Aucun champ', 'datetime'])
         end
       end
 
@@ -161,7 +171,7 @@ RSpec.describe Referentiels::ReferentielPrefillComponent, type: :component do
           ]
         end
         it 'shows only multiple_drop_down_list' do
-          expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['multiple'])
+          expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['Aucun champ', 'multiple'])
         end
       end
     end
@@ -174,7 +184,7 @@ RSpec.describe Referentiels::ReferentielPrefillComponent, type: :component do
 
       context 'when not selected' do
           it 'shows only private text' do
-            expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['private text'])
+            expect(subject).to have_select('type_de_champ[referentiel_mapping][$.jsonpath][prefill_stable_id]', options: ['Aucun champ', 'private text'])
             expect(subject).not_to have_selector('optgroup[label="Champs"]')
             expect(subject).not_to have_selector('optgroup[label="Annotations privées"]')
           end

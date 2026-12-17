@@ -104,7 +104,7 @@ class ProcedureRevisionTypeDeChamp < ApplicationRecord
 
   def prefilled_by_type_de_champ
     revision.types_de_champ
-      .filter(&:referentiel?)
+      .filter(&:any_referentiel?) # pf: referentiel_de_polynesie préremplit aussi
       .find { stable_id.to_s.in?(it.referentiel_mapping_prefillable_stable_ids.map(&:to_s)) }
   end
 

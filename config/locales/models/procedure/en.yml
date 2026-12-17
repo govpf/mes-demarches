@@ -93,6 +93,7 @@ en:
               expression_reguliere_invalid: "is invalid"
               referentiel_not_ready: "is not configured"
               invalid_referentiel_filter: "has a filter referencing a deleted, moved or incompatible field"
+              invalid_referentiel_prefill: "prefills a deleted field (columns: %{columns})"
             draft_types_de_champ_private:
               format: 'Private field %{message}'
               invalid_condition: "have an invalid logic"
@@ -104,6 +105,7 @@ en:
               expression_reguliere_invalid: "is invalid"
               referentiel_not_ready: "is not configured"
               invalid_referentiel_filter: "has a filter referencing a deleted, moved or incompatible field"
+              invalid_referentiel_prefill: "prefills a deleted field (columns: %{columns})"
             attestation_template:
               format: "%{attribute} %{message}"
             initiated_mail:

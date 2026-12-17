@@ -327,6 +327,11 @@ class TypeDeChamp < ApplicationRecord
       default: I18n.t(type_champ, scope: [:activerecord, :attributes, :type_de_champ, :type_champs]))
   end
 
+  # pf: les deux types partagent la même configuration de mapping (referentiel_mapping)
+  def any_referentiel?
+    referentiel? || referentiel_de_polynesie?
+  end
+
   def safe_referentiel_mapping
     Hash(referentiel_mapping).with_indifferent_access
   end
