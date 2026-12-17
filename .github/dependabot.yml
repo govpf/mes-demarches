@@ -13,3 +13,11 @@ updates:
 #    directory: "/" # Location of package manifests
 #    schedule:
 #      interval: "daily"
+
+  # pf: le JS est géré par Bun (bun.lock) ; sans cette déclaration, les mises à jour de sécurité
+  # partent en npm_and_yarn et échouent
+  - package-ecosystem: "bun"
+    directory: "/"
+    open-pull-requests-limit: 0 # mises à jour de version désactivées, comme pour bundler
+    schedule:
+      interval: "daily"
