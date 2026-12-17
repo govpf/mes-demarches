@@ -17,7 +17,7 @@ Une courte vidéo montre une nouveauté mieux qu’un texte, et se produit facil
 
 - Bouton « joindre » visible dans l’éditeur des annonces seulement (pas dans celui des modèles d’e-mail).
 - Fichiers acceptés : PNG, JPEG, GIF, WebP et MP4, 20 Mo maximum (20 × 1024 × 1024 octets). Tout autre fichier est refusé avec un message, que ce soit par bouton, glisser-déposer ou collage.
-- Lecteur avec contrôles, sans lecture automatique, vidéo chargée seulement au clic (`preload="none"`).
+- Lecteur avec contrôles, sans lecture automatique, seules les métadonnées sont chargées à l’ouverture (`preload="metadata"`), ce qui affiche en général la première image au lieu d’un cadre gris.
 - Enregistrement bloqué, avec un message, tant qu’un envoi n’est pas terminé.
 
 ## Hors périmètre
