@@ -15,6 +15,29 @@ describe TypesDeChampEditor::ChampComponent, type: :component do
       render_inline(component)
     end
 
+    describe 'dossier_link' do
+      let(:administrateur) { administrateurs(:default_admin) }
+      let(:procedure) { create(:procedure, administrateur:, types_de_champ_public: [{ type: :dossier_link }]) }
+      let(:procedures_limit) { '0' }
+      let(:tdc) { procedure.draft_revision.types_de_champ.first.tap { _1.update!(procedures_limit:) } }
+      let(:coordinate) { tdc && procedure.draft_revision.reload.revision_types_de_champ.first }
+      let(:component) do
+        allow_any_instance_of(TypesDeChampEditor::ChampComponent).to receive(:current_administrateur).and_return(administrateur)
+        described_class.new(coordinate:, upper_coordinates: [])
+      end
+
+      it 'hides the procedures until the option is enabled' do
+        expect(page).to have_field('Limiter à certaines démarches', visible: :all)
+        expect(page).not_to have_css('react-component[name="ComboBox/MultiComboBox"]')
+      end
+
+      context 'when the option is enabled' do
+        let(:procedures_limit) { '1' }
+
+        it { expect(page).to have_css('react-component[name="ComboBox/MultiComboBox"]') }
+      end
+    end
+
     describe 'tdc dropdown' do
       let(:procedure) { create(:procedure, types_de_champ_public:) }
       let(:types_de_champ_public) { [{ type: :drop_down_list, libelle: 'Votre ville', options: ['Paris', 'Lyon', 'Marseille'] }] }

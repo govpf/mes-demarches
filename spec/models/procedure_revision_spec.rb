@@ -765,6 +765,30 @@ describe ProcedureRevision do
         end
       end
 
+      context 'when a dossier_link is limited to some procedures' do
+        let(:procedure) { create(:procedure, types_de_champ_public: [{ type: :dossier_link, libelle: 'Lien' }]) }
+        let(:target) { create(:procedure, libelle: 'Démarche cible') }
+        let(:stable_id) { draft.types_de_champ_public.first.stable_id }
+
+        before do
+          new_draft.find_and_ensure_exclusive_use(stable_id).update(procedures_limit: '1', dossier_link_procedure_ids: [target.id])
+        end
+
+        it 'reports both changes' do
+          is_expected.to include(
+            { attribute: :procedures_limit, from: nil, to: '1', label: 'Lien', op: :update, private: false, stable_id: },
+            { attribute: :dossier_link_procedure_ids, from: [], to: [{ id: target.id, libelle: 'Démarche cible' }], label: 'Lien', op: :update, private: false, stable_id: }
+          )
+        end
+
+        it 'is rendered' do
+          component = Procedure::RevisionChangesComponent.new(previous_revision: draft, new_revision: new_draft.reload)
+          html = ApplicationController.render(component, layout: false)
+          expect(html).to include('Limiter à certaines démarches')
+          expect(html).to include("ajoutés : « N° #{target.id} - Démarche cible »")
+        end
+      end
+
       # pf: vérifie la détection du changement de formule_expression
       # (sinon aucun avertissement de republication quand la formule est modifiée).
       context 'when formule_expression changes' do

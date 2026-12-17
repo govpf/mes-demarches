@@ -92,6 +92,9 @@ fr:
     update_pj_limit_formats: "La limitation des formats du champ « %{label} » a été modifiée."
     update_pj_format_families: "Les familles de formats acceptés du champ « %{label} » ont été modifiées."
     update_pj_auto_purge: "La suppression automatique du champ « %{label} » a été modifiée."
+    add_procedures_limit: L’option « Limiter à certaines démarches » a été activée pour le champ « %{label} ».
+    remove_procedures_limit: L’option « Limiter à certaines démarches » a été désactivée pour le champ « %{label} ».
+    update_procedures: "Les démarches autorisées pour le champ « %{label} » ont été modifiées :"
 
   private:
     add: L’annotation privée « %{label} » a été ajoutée.
@@ -99,6 +102,9 @@ fr:
     move:
       one: La position d’une annotation privée a été modifiée.
       other: Les positions de %{count} annotations privées ont été modifiées.
+    add_procedures_limit: L’option « Limiter à certaines démarches » a été activée pour l’annotation privée « %{label} ».
+    remove_procedures_limit: L’option « Limiter à certaines démarches » a été désactivée pour l’annotation privée « %{label} ».
+    update_procedures: "Les démarches autorisées pour l’annotation privée « %{label} » ont été modifiées :"
     update_libelle: Le libellé de l’annotation privée « %{label} » a été modifié. Le nouveau libellé est « %{to} ».
     update_accredited_users: La liste des personnes autorisées à valider l'annotation privée « %{label} » a été modifiée
     update_description: La description de l’annotation privée « %{label} » a été modifiée. La nouvelle description est « %{to} ».
