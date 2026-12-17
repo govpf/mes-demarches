@@ -66,5 +66,39 @@ describe Champs::DossierLinkChamp, type: :model do
         it { is_expected.to be_falsey }
       end
     end
+
+    context 'when the value is the number of its own dossier' do
+      let(:value) { dossier.id.to_s }
+
+      it do
+        is_expected.to be_falsey
+        expect(champ.errors.map(&:type)).to eq([:self_reference])
+      end
+
+      it 'is rejected by prefill too' do
+        expect(champ.valid?(:prefill)).to be_falsey
+      end
+
+      context 'in a private annotation' do
+        let(:procedure) { create(:procedure, types_de_champ_private: [{ type: :dossier_link }]) }
+        let(:champ) { dossier.project_champs_private.first.tap { _1.update(value:) } }
+
+        it do
+          expect(champ.validate(:champs_private_value)).to be_falsey
+          expect(champ.errors.map(&:type)).to eq([:self_reference])
+        end
+      end
+
+      context 'in a repetition' do
+        let(:types_de_champ_public) { [{ type: :repetition, mandatory: true, children: [{ type: :dossier_link }] }] }
+        let(:dossier) { create(:dossier, :with_populated_champs, procedure:) }
+        let(:champ) { dossier.project_champs_public.first.rows.first.first.tap { _1.update(value:) } }
+
+        it do
+          is_expected.to be_falsey
+          expect(champ.errors.map(&:type)).to eq([:self_reference])
+        end
+      end
+    end
   end
 end

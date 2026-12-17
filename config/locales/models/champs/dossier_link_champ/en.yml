@@ -11,3 +11,4 @@ en:
           attributes:
             value:
               not_found: "File not found"
+              self_reference: "This is the number of the file you are filling in. Enter the number of another file."

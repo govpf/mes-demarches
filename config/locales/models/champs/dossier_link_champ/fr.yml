@@ -11,3 +11,4 @@ fr:
           attributes:
             value:
               not_found: "Le dossier n’existe pas"
+              self_reference: "Ce numéro est celui du dossier que vous êtes en train de remplir. Indiquez le numéro d’un autre dossier."
