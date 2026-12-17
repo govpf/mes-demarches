@@ -4,7 +4,7 @@ class BillSignature < ApplicationRecord
   # L'horloge de l'autorité d'horodatage (Certigna) peut être légèrement en avance
   # sur celle du serveur : sans tolérance, un jeton daté quelques secondes
   # « dans le futur » est rejeté (et le jeton facturé est perdu).
-  SIGNATURE_TIME_TOLERANCE = 5.seconds
+  SIGNATURE_TIME_TOLERANCE = 15.seconds
 
   has_many :dossier_operation_logs
 

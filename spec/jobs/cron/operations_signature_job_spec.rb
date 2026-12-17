@@ -38,5 +38,12 @@ RSpec.describe Cron::OperationsSignatureJob, type: :job do
 
       it { expect(BillSignatureService).not_to have_received(:sign_operations) }
     end
+
+    context "when every dol is already signed" do
+      it "does nothing" do
+        expect { subject }.not_to raise_error
+        expect(BillSignatureService).not_to have_received(:sign_operations)
+      end
+    end
   end
 end

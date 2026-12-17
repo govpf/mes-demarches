@@ -19,7 +19,10 @@ class Cron::OperationsSignatureJob < Cron::CronJob
   )
 
   def perform(*args)
-    start_date = DossierOperationLog.where(bill_signature: nil).order(:executed_at).pick(:executed_at).beginning_of_day
+    oldest_unsigned_at = DossierOperationLog.where(bill_signature: nil).order(:executed_at).pick(:executed_at)
+    return if oldest_unsigned_at.nil?
+
+    start_date = oldest_unsigned_at.beginning_of_day
     last_midnight = Time.zone.now.beginning_of_day
 
     while start_date < last_midnight
