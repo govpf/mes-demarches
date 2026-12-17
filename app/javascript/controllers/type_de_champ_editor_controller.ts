@@ -60,6 +60,8 @@ export class TypeDeChampEditorController extends ApplicationController {
         }
       },
       changeable: (target) => this.save(target.form),
+      // dossier link combobox use hidden input to trigger saves
+      hidden: (target) => this.save(target.form),
       // pf: les éléments "inputable" (textarea, input text) ne déclenchent
       // normalement pas de save dans onChange — ils sont pris en charge par
       // onInput. Mais pour les champs opt-out autosave (formule), on utilise
