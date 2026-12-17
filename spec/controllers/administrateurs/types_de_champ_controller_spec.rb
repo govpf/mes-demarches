@@ -119,6 +119,24 @@ describe Administrateurs::TypesDeChampController, type: :controller do
         is_expected.to have_http_status(:ok)
         expect(type_de_champ.reload).to have_attributes(dossier_link_limited?: true, dossier_link_procedure_ids: [target.id])
       end
+
+      context 'when the procedure belongs to another administrateur' do
+        let(:target) { create(:procedure, administrateur: create(:administrateur), libelle: 'Démarche confidentielle') }
+
+        render_views
+
+        it 'is ignored, and its name is not disclosed' do
+          is_expected.to have_http_status(:ok)
+          expect(type_de_champ.reload.dossier_link_procedure_ids).to eq([])
+          expect(response.body).not_to include('Démarche confidentielle')
+        end
+
+        it 'is kept when it was already selected' do
+          type_de_champ.update!(dossier_link_procedure_ids: [target.id])
+          is_expected.to have_http_status(:ok)
+          expect(type_de_champ.reload.dossier_link_procedure_ids).to eq([target.id])
+        end
+      end
     end
 
     context 'when updating a formule TDC with an invalid expression' do

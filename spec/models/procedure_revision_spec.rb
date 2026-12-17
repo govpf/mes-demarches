@@ -781,6 +781,14 @@ describe ProcedureRevision do
           )
         end
 
+        it 'ignores a mere reordering' do
+          other = create(:procedure)
+          draft.types_de_champ_public.first.update!(procedures_limit: '1', dossier_link_procedure_ids: [target.id, other.id])
+          new_draft.types_de_champ_public.first.update!(dossier_link_procedure_ids: [other.id, target.id])
+
+          expect(draft.reload.compare_types_de_champ(new_draft.reload)).to be_empty
+        end
+
         it 'is rendered' do
           component = Procedure::RevisionChangesComponent.new(previous_revision: draft, new_revision: new_draft.reload)
           html = ApplicationController.render(component, layout: false)

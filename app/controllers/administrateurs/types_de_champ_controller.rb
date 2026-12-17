@@ -34,7 +34,7 @@ module Administrateurs
         errors = "« #{type_de_champ.libelle} » est utilisé pour le routage, vous ne pouvez pas modifier son type."
         @morphed = [champ_component_from(@coordinate, focused: false, errors:)]
         flash.alert = errors
-      elsif type_de_champ.update(type_de_champ_update_params)
+      elsif type_de_champ.update(with_allowed_dossier_link_procedures(type_de_champ, type_de_champ_update_params))
         reload_procedure_with_includes
         @morphed = champ_components_starting_at(@coordinate)
       else
@@ -283,6 +283,15 @@ module Administrateurs
       .reject { _1 == :referentiel_filter }
       .map { |tdc| tdc != :accredited_users ? tdc : :accredited_user_string }
     INSTANCE_EDITABLE_OPTIONS = TypesDeChamp::TeFenuaTypeDeChamp::LAYERS
+
+    # pf: on ne peut cibler que ses propres démarches (ou celles déjà choisies, par exemple par un autre administrateur)
+    def with_allowed_dossier_link_procedures(type_de_champ, attributes)
+      return attributes if !attributes.key?(:dossier_link_procedure_ids)
+
+      ids = attributes[:dossier_link_procedure_ids].map(&:to_i)
+      allowed_ids = current_administrateur.procedures.where(id: ids).ids + type_de_champ.dossier_link_procedure_ids
+      attributes.merge(dossier_link_procedure_ids: ids & allowed_ids)
+    end
 
     def type_de_champ_update_params
       params.required(:type_de_champ).permit(:type_champ,
