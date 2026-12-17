@@ -1,3 +1,12 @@
 ---
 fr:
   not_found: Ce dossier est inconnu
+  # pf: choix parmi les dossiers de la personne connectée, ou autre numéro
+  select_placeholder: "Sélectionnez un dossier"
+  option: "N° %{id} - déposé le %{date} - %{state}"
+  other_option: "Autre numéro de dossier…"
+  other_label: "Numéro du dossier"
+  no_dossier:
+    one: "Vous n’avez pas de dossier déposé dans la démarche %{procedures}. Saisissez le numéro communiqué par la personne qui l’a déposé."
+    other: "Vous n’avez pas de dossier déposé dans les démarches %{procedures}. Saisissez le numéro communiqué par la personne qui l’a déposé."
+  start_procedure: "Déposer un dossier dans la démarche « %{libelle} »"

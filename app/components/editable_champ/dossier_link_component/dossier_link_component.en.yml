@@ -1,3 +1,12 @@
 ---
 en:
   not_found: This file is unknown
+  # pf: choice among the files of the signed-in user, or another number
+  select_placeholder: "Select a file"
+  option: "No. %{id} - submitted on %{date} - %{state}"
+  other_option: "Another file number…"
+  other_label: "File number"
+  no_dossier:
+    one: "You have not submitted any file for the procedure %{procedures}. Enter the number given by the person who submitted it."
+    other: "You have not submitted any file for the procedures %{procedures}. Enter the number given by the person who submitted it."
+  start_procedure: "Submit a file for the procedure “%{libelle}”"
