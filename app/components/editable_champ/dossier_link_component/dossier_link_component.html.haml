@@ -1,1 +1,22 @@
-= @form.text_field(:value, input_opts(id: @champ.focusable_input_id, aria: { **labelledby_id_attr, describedby: "#{@champ.describedby_id} #{@champ.error_id}" }, inputmode: :numeric, min: 1, pattern: "[0-9]{1,12}", autocomplete: 'off', required: @champ.required?, class: "width-33-desktop"))
+-# pf: liste des dossiers de la personne connectée, avec repli sur la saisie d'un autre numéro
+- if selectable?
+  = @form.select :value,
+    select_choices,
+    { include_blank: t('.select_placeholder') },
+    { required: @champ.required?,
+    id: @champ.focusable_input_id,
+    class: 'fr-select',
+    aria: { **labelledby_id_attr, describedby: },
+    translate: 'no' }
+
+  - if other_selected?
+    .fr-input-group.fr-mt-2w
+      %label.fr-label{ for: dom_id(@champ, :value_other), id: input_label_id(@champ, :value_other) }= t('.other_label')
+      = @form.text_field :value_other, value: @champ.value, id: dom_id(@champ, :value_other), class: 'fr-input width-33-desktop', inputmode: :numeric, pattern: "[0-9]{1,12}", autocomplete: 'off', aria: { labelledby: labelledby_id(input_label_id(@champ, :value_other)), describedby: @champ.error_id }
+- else
+  - if no_dossier?
+    %p.fr-hint-text.fr-mb-1w
+      = t('.no_dossier', count: @champ.linkable_procedures.size, procedures: procedures_label)
+      - open_procedures.each do |procedure|
+        = link_to t('.start_procedure', libelle: procedure.libelle), commencer_path(path: procedure.path), target: '_blank', rel: 'noopener', title: helpers.new_tab_suffix(t('.start_procedure', libelle: procedure.libelle))
+  = @form.text_field(:value, input_opts(id: @champ.focusable_input_id, aria: { **labelledby_id_attr, describedby: }, inputmode: :numeric, min: 1, pattern: "[0-9]{1,12}", autocomplete: 'off', required: @champ.required?, class: "width-33-desktop"))

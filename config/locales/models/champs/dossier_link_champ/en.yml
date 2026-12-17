@@ -3,7 +3,7 @@ en:
     attributes:
       champs/dossier_link_champ:
         hints:
-          value: "Expected format: A %{application_name} file number"
+          value: "The number of a file submitted on %{application_name}"
 
     errors:
       models:

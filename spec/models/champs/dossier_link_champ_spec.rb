@@ -179,4 +179,60 @@ describe Champs::DossierLinkChamp, type: :model do
       it { is_expected.to eq([:self_reference]) }
     end
   end
+
+  # pf: « Autre numéro », même mécanisme que les listes déroulantes
+  describe 'another number' do
+    let(:champ) { dossier.project_champs_public.first }
+
+    it 'switches to another number, then back to the list' do
+      champ.assign_attributes(value: '__other__', value_other: '123')
+      expect(champ).to have_attributes(value: '123', value_other: '123', other?: true)
+
+      champ.assign_attributes(value: '456', value_other: '123')
+      expect(champ).to have_attributes(value: '456', value_other: '', other?: false)
+    end
+
+    it 'ignores the spaces around a pasted number' do
+      champ.value = " 123\u00A0"
+      expect(champ.value).to eq('123')
+
+      champ.assign_attributes(value: '__other__', value_other: ' 456 ')
+      expect(champ.value).to eq('456')
+    end
+
+    it 'leaves value_json untouched for a plain number' do
+      champ.value = '123'
+      expect(champ.value_json).to be_nil
+    end
+  end
+
+  describe '#linkable_dossiers_for' do
+    let(:user) { create(:user) }
+    let(:cible) { create(:procedure, :published) }
+    let(:other_cible) { create(:procedure, :published) }
+    let(:types_de_champ_public) { [{ type: :dossier_link, procedures_limit: '1', dossier_link_procedure_ids: [cible.id, other_cible.id, procedure_without_dossier.id] }] }
+    let(:procedure_without_dossier) { create(:procedure, :published) }
+    let(:dossier) { create(:dossier, :en_construction, procedure:, user:) }
+    let(:champ) { dossier.project_champs_public.first }
+
+    let!(:old) { create(:dossier, :en_instruction, procedure: cible, user:, depose_at: 2.months.ago) }
+    let!(:recent) { create(:dossier, :en_construction, procedure: cible, user:, depose_at: 1.day.ago) }
+    let!(:in_other_cible) { create(:dossier, :accepte, procedure: other_cible, user:) }
+
+    before do
+      create(:dossier, procedure: cible, user:) # brouillon
+      create(:dossier, :en_construction, procedure: cible, user:, hidden_by_user_at: 1.day.ago)
+      create(:dossier, :en_construction, procedure: cible, user: create(:user))
+      create(:dossier, :en_construction, user:)
+    end
+
+    it 'returns the submitted dossiers of the user, newest first, by procedure' do
+      expect(champ.linkable_dossiers_for(user)).to eq({ cible => [recent, old], other_cible => [in_other_cible] })
+    end
+
+    it 'never proposes the current dossier' do
+      champ.type_de_champ.update!(dossier_link_procedure_ids: [procedure.id])
+      expect(champ.linkable_dossiers_for(user)).to eq({})
+    end
+  end
 end

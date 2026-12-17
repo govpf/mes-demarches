@@ -8,6 +8,8 @@ en:
     fetched: "%{raison_sociale_or_name} %{forme_juridique}"
     error: "An error occurred while retrieving Tahiti number or SIRET information."
     multiple_found: "Several establishments match this Tahiti number or SIRET. Pick the one you are looking for in the list below."
+  dossier_link:
+    other_account: "This file was submitted from an account other than yours."
   referentiel:
     fetching: "Search in progress."
     error: "No item found for the reference: %{value}"

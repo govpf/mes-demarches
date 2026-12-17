@@ -43,6 +43,13 @@ module Dsfr
       type_de_champ.dossier_link? && @champ.value.present?
     end
 
+    # pf: information neutre, citer le dossier d'une autre personne est permis
+    def other_account_message(dossier)
+      return if !@champ.public? || !type_de_champ.dossier_link_limited? || dossier.user_id == Current.user&.id
+
+      t('.dossier_link.other_account')
+    end
+
     def statut_message
       case @champ.type_de_champ.type_champ
       when TypeDeChamp.type_champs[:siret]
@@ -62,8 +69,8 @@ module Dsfr
         { state: :info, text: t(".rna.data_fetched", title: @champ.title, address: @champ.full_address) }
       when TypeDeChamp.type_champs[:dossier_link]
         dossier = Dossier.visible_by_administration.find_by(id: @champ.value)
-        if dossier.present? && !@champ.self_reference? # pf: pas de résumé pour une auto-référence
-          { state: :info, text: dossier.text_summary }
+        if dossier.present? && @champ.linked_dossier_error.nil? # pf: pas de résumé pour un dossier refusé
+          { state: :info, text: [dossier.text_summary, other_account_message(dossier)].compact.join('. ') }
         end
       when TypeDeChamp.type_champs[:referentiel], TypeDeChamp.type_champs[:referentiel_de_polynesie] # pf: include referentiel_de_polynesie
         if @champ.pending?
