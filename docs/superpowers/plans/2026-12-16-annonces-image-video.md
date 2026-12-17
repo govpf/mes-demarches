@@ -36,7 +36,7 @@
 - Test: `spec/controllers/release_notes_controller_spec.rb`
 
 **Interfaces:**
-- Produces: un blob `video/mp4` inséré dans une annonce rend `figure.attachment.attachment--video > video[controls][preload="none"][playsinline][aria-label][src]`.
+- Produces: un blob `video/mp4` inséré dans une annonce rend `figure.attachment.attachment--video > video[controls][preload="metadata"][playsinline][aria-label][src]`.
 
 - [ ] **Step 1: Écrire les tests**, dans `describe 'GET index'` :
 
@@ -53,10 +53,10 @@ describe 'attachments rendering in release notes' do
 
   before { get :index }
 
-  it 'renders an mp4 in a player loaded on demand' do
+  it 'renders an mp4 in a player that only preloads its metadata' do
     video = html.at_css('figure.attachment--video video')
     expect(video['src']).to include('demo.mp4')
-    expect(video['preload']).to eq('none')
+    expect(video['preload']).to eq('metadata')
     expect(video['aria-label']).to eq('demo.mp4')
     expect(video.attributes.keys).to include('controls', 'playsinline')
     expect(video.attributes.keys).not_to include('autoplay')
@@ -81,7 +81,7 @@ end
 
 - [ ] **Step 4: Sanitizer.** Ajouter `video` aux balises ; `controls preload playsinline aria-label` aux attributs.
 
-- [ ] **Step 5: Style.** Pour `.attachment--video video` : `width: 100%`, `aspect-ratio: 16 / 9`. Sans image d’attente, c’est ce qui réserve la place du lecteur.
+- [ ] **Step 5: Style.** Pour `.attachment--video video` : `width: 100%`, `aspect-ratio: 16 / 9`. C’est ce qui réserve la place du lecteur.
 
 - [ ] **Step 6: Vérifier.** `bundle exec rspec spec/controllers/release_notes_controller_spec.rb spec/helpers/release_notes_helper_spec.rb` : 0 échec.
 

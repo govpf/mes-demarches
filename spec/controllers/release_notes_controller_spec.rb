@@ -96,11 +96,11 @@ RSpec.describe ReleaseNotesController, type: :controller do
 
       before { get :index }
 
-      it 'renders an mp4 in a player loaded on demand' do
+      it 'renders an mp4 in a player that only preloads its metadata' do
         video = html.at_css('figure.attachment--video video')
         expect(video).to be_present
         expect(video['src']).to include('demo.mp4')
-        expect(video['preload']).to eq('none')
+        expect(video['preload']).to eq('metadata')
         expect(video['aria-label']).to eq('demo.mp4')
         expect(video.attributes.keys).to include('controls', 'playsinline')
         expect(video.attributes.keys).not_to include('autoplay')
