@@ -62,7 +62,7 @@ module Dsfr
         { state: :info, text: t(".rna.data_fetched", title: @champ.title, address: @champ.full_address) }
       when TypeDeChamp.type_champs[:dossier_link]
         dossier = Dossier.visible_by_administration.find_by(id: @champ.value)
-        if dossier.present?
+        if dossier.present? && !@champ.self_reference? # pf: pas de résumé pour une auto-référence
           { state: :info, text: dossier.text_summary }
         end
       when TypeDeChamp.type_champs[:referentiel], TypeDeChamp.type_champs[:referentiel_de_polynesie] # pf: include referentiel_de_polynesie

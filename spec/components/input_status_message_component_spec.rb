@@ -54,6 +54,15 @@ RSpec.describe Dsfr::InputStatusMessageComponent, type: :component do
           expect(subject).to have_css(".fr-message--info", text: /Dossier/)
         end
       end
+
+      context "when the dossier refers to itself" do
+        let(:dossier) { create(:dossier, :en_construction, :with_populated_champs, procedure:) }
+        let(:linked_dossier) { dossier }
+
+        it "does not render the dossier information" do
+          expect(subject).not_to have_css(".fr-message--info")
+        end
+      end
     end
 
     context 'with referentiel champs' do

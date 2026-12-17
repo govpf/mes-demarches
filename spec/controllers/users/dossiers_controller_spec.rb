@@ -772,6 +772,34 @@ describe Users::DossiersController, type: :controller do
         end
       end
 
+      # pf: un dossier ne peut pas se citer lui-même, mais une valeur déjà déposée ne bloque pas l'usager
+      context 'with a dossier_link referring to the dossier itself' do
+        let(:types_de_champ_public) { [{ type: :text, mandatory: false }, { type: :dossier_link, mandatory: true }] }
+        let(:lien) { champs.last }
+
+        context 'when it was already submitted and is left untouched' do
+          before { lien.update_columns(value: dossier.id.to_s) }
+
+          it 'accepts the other changes' do
+            subject
+
+            expect(response).to redirect_to(dossier_path(dossier))
+            expect(Dossier.find(dossier.id).project_champs_public.first.value).to eq('beautiful value')
+          end
+        end
+
+        context 'when the user enters it' do
+          let(:make_changes) { champ_for_update(lien).update(value: dossier.id.to_s) }
+
+          it 'refuses the submission' do
+            subject
+
+            expect(response).to have_http_status(:ok)
+            expect(assigns(:dossier).errors.full_messages.join).to include('Ce numéro est celui du dossier que vous êtes en train de remplir')
+          end
+        end
+      end
+
       context 'when the update fails' do
         render_views
 
