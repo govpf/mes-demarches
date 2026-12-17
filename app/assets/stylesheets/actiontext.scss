@@ -23,7 +23,11 @@ trix-editor {
   background: var(--background-action-high-blue-france) !important;
 }
 
-// pf: sans image d’attente, le ratio réserve la place du lecteur vidéo
+// pf: sans image d’attente, largeur et ratio réservent la place du lecteur vidéo
+.attachment--video {
+  width: 100%;
+}
+
 .attachment--video video {
   width: 100%;
   aspect-ratio: 16 / 9;

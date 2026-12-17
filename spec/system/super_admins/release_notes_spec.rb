@@ -45,6 +45,8 @@ describe 'Attachments in release notes', js: true do
 
       visit release_notes_path(categories: ['instructeur'])
       expect(page).to have_css('figure.attachment--video video[src*="demo.mp4"]')
+      # le lecteur occupe toute la largeur avant même le chargement : la page ne saute pas au clic
+      expect(page.evaluate_script("document.querySelector('.trix-content').clientWidth - document.querySelector('.trix-content video').clientWidth")).to eq(0)
     end
 
     it 'accepts a pasted screenshot' do
