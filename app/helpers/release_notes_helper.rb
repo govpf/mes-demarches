@@ -48,10 +48,12 @@ module ReleaseNotesHelper
 
   # Note: this affects all ActionText content rendering
   def sanitizer_allowed_tags
-    super + %w[a img] # re-add tag which removed from global config
+    # pf: video pour les vidéos des annonces
+    super + %w[a img video] # re-add tag which removed from global config
   end
 
   def sanitizer_allowed_attributes
-    super + %w[rel target]
+    # pf: attributs du lecteur vidéo des annonces (sans autoplay)
+    super + %w[rel target controls preload playsinline aria-label]
   end
 end
