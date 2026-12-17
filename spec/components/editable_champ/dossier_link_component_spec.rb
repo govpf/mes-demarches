@@ -46,6 +46,7 @@ describe EditableChamp::DossierLinkComponent, type: :component do
 
       expect(page).to have_css('option[selected]', text: 'Autre numéro de dossier…')
       expect(page).to have_field('Numéro du dossier')
+      expect(page).to have_css('input[type=text][required]')
     end
 
     it 'keeps a number which is not in the list' do

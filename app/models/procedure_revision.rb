@@ -703,7 +703,7 @@ class ProcedureRevision < ApplicationRecord
           from_type_de_champ.procedures_limit,
           to_type_de_champ.procedures_limit)
       end
-      if from_type_de_champ.dossier_link_procedure_ids != to_type_de_champ.dossier_link_procedure_ids
+      if from_type_de_champ.dossier_link_procedure_ids.sort != to_type_de_champ.dossier_link_procedure_ids.sort
         all_ids = (from_type_de_champ.dossier_link_procedure_ids + to_type_de_champ.dossier_link_procedure_ids).uniq
         procedures_by_id = Procedure.with_discarded.where(id: all_ids).pluck(:id, :libelle).to_h
         from = from_type_de_champ.dossier_link_procedure_ids.map { { id: _1, libelle: procedures_by_id[_1] } }

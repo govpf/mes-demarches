@@ -12,7 +12,7 @@
   - if other_selected?
     .fr-input-group.fr-mt-2w
       %label.fr-label{ for: dom_id(@champ, :value_other), id: input_label_id(@champ, :value_other) }= t('.other_label')
-      = @form.text_field :value_other, value: @champ.value, id: dom_id(@champ, :value_other), class: 'fr-input width-33-desktop', inputmode: :numeric, pattern: "[0-9]{1,12}", autocomplete: 'off', aria: { labelledby: labelledby_id(input_label_id(@champ, :value_other)), describedby: @champ.error_id }
+      = @form.text_field :value_other, value: @champ.value, required: @champ.required?, id: dom_id(@champ, :value_other), class: 'fr-input width-33-desktop', inputmode: :numeric, pattern: "[0-9]{1,12}", autocomplete: 'off', aria: { labelledby: labelledby_id(input_label_id(@champ, :value_other)), describedby: @champ.error_id }
 - else
   - if no_dossier?
     %p.fr-hint-text.fr-mb-1w
