@@ -115,6 +115,12 @@ RSpec.describe BillSignature, type: :model do
           it { is_expected.to be_empty }
         end
 
+        context 'when the server clock is 10 seconds late' do
+          let(:current_date) { token_time - 10.seconds }
+
+          it { is_expected.to be_empty }
+        end
+
         context 'when the signature time is in the future beyond the tolerance' do
           let(:current_date) { token_time - (BillSignature::SIGNATURE_TIME_TOLERANCE + 5.seconds) }
 
