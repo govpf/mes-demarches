@@ -12,3 +12,5 @@ fr:
             value:
               not_found: "Le dossier n’existe pas"
               self_reference: "Ce numéro est celui du dossier que vous êtes en train de remplir. Indiquez le numéro d’un autre dossier."
+              not_in_allowed_procedures: "Ce dossier ne correspond pas à la démarche attendue : %{procedures}."
+              brouillon_not_allowed: "Ce dossier n’a pas encore été déposé."

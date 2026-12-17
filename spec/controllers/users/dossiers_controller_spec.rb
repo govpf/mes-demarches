@@ -788,6 +788,22 @@ describe Users::DossiersController, type: :controller do
           end
         end
 
+        context 'when another procedure was submitted before the field got limited, and is left untouched' do
+          let(:types_de_champ_public) do
+            [
+              { type: :text, mandatory: false },
+              { type: :dossier_link, mandatory: true, procedures_limit: '1', dossier_link_procedure_ids: [create(:procedure).id] },
+            ]
+          end
+          before { lien.update_columns(value: create(:dossier, :en_construction).id.to_s) }
+
+          it 'accepts the other changes' do
+            subject
+
+            expect(response).to redirect_to(dossier_path(dossier))
+          end
+        end
+
         context 'when the user enters it' do
           let(:make_changes) { champ_for_update(lien).update(value: dossier.id.to_s) }
 

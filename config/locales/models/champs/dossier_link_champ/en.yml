@@ -12,3 +12,5 @@ en:
             value:
               not_found: "File not found"
               self_reference: "This is the number of the file you are filling in. Enter the number of another file."
+              not_in_allowed_procedures: "This file does not belong to the expected procedure: %{procedures}."
+              brouillon_not_allowed: "This file has not been submitted yet."

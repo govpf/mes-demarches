@@ -212,6 +212,21 @@ describe Users::CommencerController, type: :controller do
       let(:path) { published_procedure.path }
       let(:user) { create(:user) }
 
+      # pf: lien prérempli reçu par e-mail, ouvert avant connexion : le dossier n'a pas encore de titulaire
+      context 'with a dossier_link limited to the procedure of the linked dossier' do
+        let(:linked_dossier) { create(:dossier, :en_construction) }
+        let(:types_de_champ_public) { [{ type: :dossier_link, procedures_limit: '1', dossier_link_procedure_ids: [linked_dossier.procedure.id] }] }
+        let(:lien) { published_procedure.published_revision.types_de_champ.first }
+
+        it 'keeps the number' do
+          get :commencer, params: { path:, "champ_#{lien.to_typed_id_for_query}" => linked_dossier.id.to_s }
+
+          prefilled = Dossier.find_by!(prefill_token: session[:prefill_token])
+          expect(prefilled.user).to be_nil
+          expect(prefilled.project_champs_public.first.value).to eq(linked_dossier.id.to_s)
+        end
+      end
+
       context "when the dossier does not exists yet" do
         subject { get :commencer, params: { path: path, "champ_#{type_de_champ_text.to_typed_id}" => "blabla", "identite_nom" => "Dupont" } }
 

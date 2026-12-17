@@ -101,4 +101,82 @@ describe Champs::DossierLinkChamp, type: :model do
       end
     end
   end
+
+  describe 'validation when limited to some procedures' do
+    let(:cible) { create(:procedure, :published, libelle: 'Démarche cible') }
+    let(:options) { { procedures_limit: '1', dossier_link_procedure_ids: [cible.id] } }
+    let(:types_de_champ_public) { [{ type: :dossier_link, mandatory: false, **options }] }
+    let(:user) { create(:user) }
+    let(:dossier) { create(:dossier, procedure:, user:) }
+
+    subject(:error_types) do
+      champ.validate(:champs_public_value)
+      champ.errors.map(&:type)
+    end
+
+    context 'with a dossier of the user in the target' do
+      let(:value) { create(:dossier, :en_construction, procedure: cible, user:).id.to_s }
+      it { is_expected.to be_empty }
+    end
+
+    # pf: signale l'arrivée de la règle stricte d'upstream, qui refuse le dossier d'un autre compte.
+    # Un agent ou un employé cite légitimement un dossier déposé par quelqu'un d'autre.
+    context 'with a dossier of another account in the target' do
+      let(:value) { create(:dossier, :en_construction, procedure: cible, user: create(:user)).id.to_s }
+      it { is_expected.to be_empty }
+    end
+
+    context 'with a dossier of another procedure' do
+      let(:value) { create(:dossier, :en_construction, user:).id.to_s }
+
+      it do
+        is_expected.to eq([:not_in_allowed_procedures])
+        expect(champ.errors.full_messages.join).to include('« Démarche cible »')
+      end
+
+      context 'when the target has been discarded' do
+        before { cible.discard! }
+
+        it 'still names it' do
+          is_expected.to eq([:not_in_allowed_procedures])
+          expect(champ.errors.full_messages.join).to include('« Démarche cible »')
+        end
+      end
+
+      context 'when the option is enabled without any procedure' do
+        let(:options) { { procedures_limit: '1', dossier_link_procedure_ids: [] } }
+        it { is_expected.to be_empty }
+      end
+
+      context 'in a private annotation' do
+        let(:procedure) { create(:procedure, types_de_champ_private: [{ type: :dossier_link, **options }]) }
+        let(:champ) { dossier.project_champs_private.first.tap { _1.update(value:) } }
+
+        it do
+          champ.validate(:champs_private_value)
+          expect(champ.errors.map(&:type)).to eq([:not_in_allowed_procedures])
+        end
+      end
+    end
+
+    context 'with a brouillon of the target' do
+      let(:value) { create(:dossier, procedure: cible, user:).id.to_s }
+      it { is_expected.to eq([:brouillon_not_allowed]) }
+    end
+
+    context 'with an unknown number' do
+      let(:value) { '99999999' }
+      it { is_expected.to eq([:not_found]) }
+    end
+
+    context 'with a number followed by text' do
+      let(:value) { "#{create(:dossier, :en_construction, procedure: cible, user:).id} abc" }
+      it { is_expected.to eq([:not_found]) }
+    end
+
+    context 'with its own number' do
+      let(:value) { dossier.id.to_s }
+      it { is_expected.to eq([:self_reference]) }
+    end
+  end
 end
