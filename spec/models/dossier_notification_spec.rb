@@ -256,6 +256,10 @@ RSpec.describe DossierNotification, type: :model do
       it "returns only dossiers expired or hidden by administration" do
         expect(subject).to contain_exactly(dossier_to_notify, dossier_to_notify_2)
       end
+
+      it "selects the attributes needed to compute display_at" do
+        expect { subject.each { |dossier| DossierNotification.display_at_by_notification_type(dossier, notification_type) } }.not_to raise_error
+      end
     end
 
     context "when notification_type is dossier_modifie" do
