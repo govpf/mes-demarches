@@ -95,6 +95,9 @@ class AttestationTemplate < ApplicationRecord
       metadata: { virus_scan_result: ActiveStorage::VirusScanner::SAFE }
     )
     attestation.save!
+  rescue ActiveRecord::RecordNotUnique => e
+    # pf: un job concurrent a créé l’attestation du dossier pendant la génération du PDF
+    raise unless e.message.include?('index_attestations_on_dossier_id')
   end
 
   def unspecified_champs_for_dossier(dossier)
