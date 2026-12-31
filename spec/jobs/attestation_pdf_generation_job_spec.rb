@@ -67,6 +67,21 @@ RSpec.describe AttestationPdfGenerationJob, type: :job do
       end
     end
 
+    context 'when a concurrent job creates the attestation during the PDF generation' do
+      before do
+        allow_any_instance_of(AttestationTemplate).to receive(:build_pdf) do
+          Attestation.create!(dossier: Dossier.find(dossier.id))
+          'PDF_DATA'
+        end
+      end
+
+      it 'keeps the existing attestation without raising' do
+        expect { AttestationPdfGenerationJob.perform_now(dossier) }.not_to raise_error
+
+        expect(Attestation.where(dossier_id: dossier.id).count).to eq(1)
+      end
+    end
+
     context 'when template is not configured' do
       let(:procedure_without_template) { create(:procedure, :published) }
       let(:dossier_without_template) { create(:dossier, :accepte, procedure: procedure_without_template) }
